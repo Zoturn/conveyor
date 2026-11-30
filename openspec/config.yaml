@@ -1,0 +1,51 @@
+schema: spec-driven
+
+context: |
+  Conveyor is a batch import and result-delivery service: upload a CSV or JSON file, fan it out
+  into one job per record, enrich each record through an external provider, store the result, then
+  deliver it to subscriber webhooks with retries.
+
+  Constraints that artifacts must respect:
+  - Job execution is at-least-once. Every change must state what makes a repeated execution safe,
+    and that safety must be enforced by a database constraint or the queue, never by timing.
+  - Partial failure is normal. A batch reaches a terminal state even when individual records fail
+    permanently; one poisoned record never stalls a batch.
+  - Both long-lived processes must handle SIGTERM by draining in-flight work, because they run in
+    Kubernetes where a pod can be replaced at any moment.
+  - A subscriber must be able to recognise a re-delivery, so every outbound delivery carries a
+    stable delivery id.
+  - One change per stage, archived before the next begins. Stage order: this pipeline, then webhook
+    delivery plus the enrichment cache and dashboard, then observability plus the event log and the
+    Kubernetes manifests.
+  - There is no CI pipeline yet; "verified" means commands run locally and reported honestly.
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

@@ -1,0 +1,10 @@
+{
+  "stacks": [
+    "nestjs",
+    "nextjs",
+    "postgres",
+    "react",
+    "typescript"
+  ],
+  "personal": false
+}

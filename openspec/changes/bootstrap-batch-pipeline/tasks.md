@@ -1,0 +1,63 @@
+# Tasks
+
+## 1. Local infrastructure and configuration
+
+- [ ] 1.1 Write `infra/docker-compose.yml` with Postgres 17 and Redis 7, each with a healthcheck and a named volume. Verify: `docker compose up -d` leaves both containers `healthy` and `docker compose down -v` cleans up.
+- [ ] 1.2 Add a zod-validated environment schema to `@conveyor/contracts` and load it through `@nestjs/config` in both apps, failing fast with a readable message on a missing or malformed variable. Verify: unit tests covering a valid env, a missing required key and a malformed port; both apps refuse to boot without `DATABASE_URL`.
+- [ ] 1.3 Write `.env.example` covering every key the schema requires, and confirm it is the only env file committed. Verify: `git check-ignore .env` passes and a fresh clone boots from `.env.example` alone.
+- [ ] 1.4 Write one multi-stage `Dockerfile` producing an api image and a worker image (same build, different start commands), on a pinned `node:24` base. Verify: both images build and start against the compose services.
+
+## 2. Database schema and the constraints that carry the guarantees
+
+- [ ] 2.1 Define the Prisma schema for `batches`, `batch_records` and `enrichment_results`, including `UNIQUE (idempotency_key, payload_hash)` on batches, `UNIQUE (batch_id, position)` on records and `UNIQUE (batch_record_id)` on results, and generate the first migration. Verify: `prisma migrate dev` applies cleanly and `prisma migrate diff` reports no drift.
+- [ ] 2.2 Export a Prisma client module from `@conveyor/db` and wire it into both Nest apps with shutdown-aware connection handling. Verify: `pnpm typecheck` passes and both apps connect on boot and disconnect on `SIGTERM`.
+- [ ] 2.3 Add a Testcontainers Postgres harness that runs migrations against a throwaway database, exposed as a separate test script. Verify: the integration script passes with Docker running and exits with a clear "Docker not available" message without it.
+- [ ] 2.4 Add an integration test asserting each unique constraint rejects its duplicate at the database level. Verify: three failing-insert tests pass against the real schema.
+
+## 3. Shared contracts
+
+- [ ] 3.1 Declare the uploaded record schema and the public API response schemas in `@conveyor/contracts`. Verify: unit tests covering accepted rows and each rejection reason, with types inferred (no hand-written interfaces).
+- [ ] 3.2 Declare the enrichment job payload schema and the helpers that derive the batch payload hash and the deterministic `jobId` from batch id plus record position. Verify: unit tests proving the same input yields the same hash and job id across calls, and that different positions never collide.
+
+## 4. Batch intake — implements `batch-intake`
+
+- [ ] 4.1 Implement `POST /v1/batches` accepting one multipart CSV or JSON file, parsed as a stream and validated row by row with a bounded error report. Verify: e2e tests for `202` on a valid CSV, `202` on valid JSON, `415` on another file type, `413` over the size limit, `422` on an invalid row and `422` on an empty file.
+- [ ] 4.2 Persist the batch and all records in one transaction using chunked `createMany`. Verify: an integration test that forces a mid-write failure and asserts no batch, record or job survives.
+- [ ] 4.3 Enforce idempotency on `Idempotency-Key` plus payload hash. Verify: e2e tests for `200` with the original id on identical resubmission, `409` on the same key with different bytes, `400` when the header is absent and a second batch for the same bytes under a new key.
+- [ ] 4.4 Preserve each record's upload position through parse and persistence. Verify: a test asserting a failed record reports the row number it occupied in the source file.
+- [ ] 4.5 Describe the endpoints with `@nestjs/swagger`, generating `openapi.json` at build. Verify: the docs route renders every intake endpoint and its error responses.
+
+## 5. Fan-out, retry and shutdown — implements `job-fanout`
+
+- [ ] 5.1 Configure `@nestjs/bullmq` with the `enrichment` queue and enqueue one job per record after the batch transaction commits, using the deterministic job id. Verify: integration tests asserting job count equals record count, and that a second fan-out of the same batch enqueues nothing new.
+- [ ] 5.2 Add fan-out recovery for a batch that committed but was not fully enqueued. Verify: a test that kills enqueueing midway and asserts a re-run queues only the missing jobs.
+- [ ] 5.3 Configure bounded attempts with exponential backoff and persist the attempt count. Verify: tests for a retriable failure succeeding on the second attempt, each delay exceeding the previous, and a non-retriable failure never retried.
+- [ ] 5.4 Route exhausted jobs to the dead-letter queue carrying payload, attempt count and last error, and mark their records failed. Verify: tests asserting a dead-lettered job is present with its error, and that one poisoned record still lets its batch reach a terminal state.
+- [ ] 5.5 Add the admission gate that rejects uploads with `429` and `Retry-After` above the configured queue depth. Verify: tests for rejection above the threshold and automatic resumption once depth falls below it.
+- [ ] 5.6 Implement graceful shutdown in both apps: stop claiming or accepting, drain within a grace period, release what cannot finish. Verify: tests asserting an in-flight job completes after `SIGTERM`, an undrainable job becomes claimable again, and the API fails readiness while draining.
+
+## 6. Enrichment — implements `record-enrichment`
+
+- [ ] 6.1 Define the `EnrichmentProvider` port with an `undici`-based implementation under a request timeout, plus a deterministic fake that can fail, time out and rate-limit on demand. Verify: unit tests mapping timeouts, connection errors, `429` and `5xx` to retriable and other `4xx` to non-retriable.
+- [ ] 6.2 Implement the worker processor: call the provider, upsert the result, advance the record's status, and persist attempt count, last error and its classification on failure. Verify: integration tests asserting a success path, and that a failed record carries its diagnosis.
+- [ ] 6.3 Make repeat execution safe through the upsert against `UNIQUE (batch_record_id)`. Verify: an integration test running the same job twice concurrently and asserting exactly one result row and no unhandled error.
+- [ ] 6.4 Compute batch terminality from its records. Verify: a test with 2 permanent failures among 5000 records asserting the batch is terminal with the right counts.
+
+## 7. Status surface — implements `batch-status`
+
+- [ ] 7.1 Implement `GET /v1/batches/:id` returning state, total and per-status counts. Verify: e2e tests asserting counts sum to the total mid-run, the documented state progression, and `404` for an unknown id.
+- [ ] 7.2 Implement `GET /v1/batches/:id/jobs`, paginated and filterable by status, each entry carrying position, status, attempts and last error. Verify: e2e tests for a failed-only filter, a paginated listing, and `400` naming the permitted values on a bad filter.
+- [ ] 7.3 Implement `GET /health` and `GET /health/ready` with `@nestjs/terminus`, readiness covering Postgres and Redis. Verify: a test asserting readiness fails while Redis is unreachable and recovers when it returns.
+
+## 8. End-to-end verification
+
+- [ ] 8.1 Run a 1000-row CSV through the composed stack and assert the batch reaches `completed` with counts matching the file. Verify: documented command sequence reproduces it from a clean `docker compose up`.
+- [ ] 8.2 Re-upload that same file with the same key and assert the original batch id comes back with no new jobs. Verify: queue job count unchanged.
+- [ ] 8.3 Kill the worker with `SIGTERM` mid-batch, restart it, and assert the batch still completes with no lost and no duplicated results. Verify: result row count equals record count exactly.
+- [ ] 8.4 Write the repository `README.md`: the flow from upload to stored result, the decisions and their reasons, how to run it, and a "deliberately not done" section. Verify: a reader can start the stack and submit a batch using only the README.
+- [ ] 8.5 Run the full gate — `openspec validate --strict`, `pnpm lint`, `pnpm typecheck`, `pnpm test` and the integration suites. Verify: all green, with failures reported rather than skipped.
+
+## Workflow follow-up
+
+- Archive this change once every task above is complete and verified: `openspec archive bootstrap-batch-pipeline`, which promotes the four delta specs into `openspec/specs/`.
+- The next change (`webhook-delivery`) depends on this one being archived, so its specs can reference these capabilities rather than redefining them.

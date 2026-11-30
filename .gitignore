@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# Turborepo task cache
+.turbo/
+
+# Environment / secrets - .env.example IS committed, .env is NOT
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Test output
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Editors / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Generated API spec (regenerated on every build; the dashboard consumes it)
+openapi.json
+
+# Claude Code local overrides
+.claude/settings.local.json
+
+# Local-only session context. Never committed: it is the working companion to
+# LEARNING/ and is written for this machine, not for readers of the repo.
+CLAUDE.local.md
+
+# Working notes - kept locally, not published
+LEARNING/
+
+# Employer/client tooling that my-kit copies in from ~/.claude - MUST NOT reach this
+# public repo. kit-init pulls every global skill and agent into .claude/, and the jira
+# skill ships a real .env (JIRA_USER_EMAIL + a 192-char JIRA_API_TOKEN); the three
+# agents below were written for a different codebase (Express/Sequelize, client
+# component names) and contradict this project's rules. They are deleted here, and
+# ignored so a later `kit-init` re-run cannot leak them.
+.claude/skills/jira/
+.claude/agents/bugFixAgent.md
+.claude/agents/jira-spec-implementer.md
+.claude/agents/component-builder-validator.md

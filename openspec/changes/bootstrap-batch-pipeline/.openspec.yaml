@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-11-30
+goal: A batch uploaded through the API is split into per-record jobs, enriched
+  and persisted, with re-uploads and re-runs producing no duplicate work or rows

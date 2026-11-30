@@ -1,0 +1,15 @@
+# The workspace: every app and shared package lives under one of these globs.
+# `pnpm -F @conveyor/api <script>` runs a script in one of them.
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# pnpm 11 refuses to run a dependency's install scripts unless it is listed
+# here (the old key was `onlyBuiltDependencies`). Both of these compile a
+# native binary on install and are load-bearing:
+#   esbuild          - Next.js and Turborepo build through it
+#   @parcel/watcher  - what `nest start --watch` uses to see file changes
+allowBuilds:
+  '@parcel/watcher': true
+  esbuild: true
+  unrs-resolver: true
