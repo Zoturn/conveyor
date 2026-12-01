@@ -38,6 +38,9 @@ place to record that it did.
   jobs finish within a grace period, and closes the queue and database connections.
 - Local infrastructure via `docker compose` (Postgres, Redis, both app images) so the whole
   pipeline runs with one command.
+- **Continuous integration** via GitHub Actions: lint, typecheck, unit tests and build on every
+  pull request, the Testcontainers suites gated behind them, and both images built on `main` so a
+  broken container surfaces on merge rather than at deploy time.
 
 Deliberately **not** in this change: webhook delivery to subscribers, the enrichment cache and
 external rate limiter, the dashboard, metrics/tracing exporters, the Kafka event log, and the
@@ -71,6 +74,7 @@ None — this is the first change in the project.
   streaming CSV parser, and `testcontainers` for integration tests.
 - **Infrastructure**: `infra/docker-compose.yml` gains Postgres 17 and Redis 7; both app images
   build from one multi-stage Dockerfile with different start commands.
+- **CI**: a new `.github/workflows/ci.yml` becomes the gate every later change has to pass.
 - **Operational surface**: two long-lived processes instead of one, which is what makes the
   readiness probe and the shutdown behaviour part of the contract rather than an afterthought.
 - **Not affected**: `apps/dashboard` stays as generated until the change that gives it an API to

@@ -57,6 +57,13 @@
 - [ ] 8.4 Write the repository `README.md`: the flow from upload to stored result, the decisions and their reasons, how to run it, and a "deliberately not done" section. Verify: a reader can start the stack and submit a batch using only the README.
 - [ ] 8.5 Run the full gate — `openspec validate --strict`, `pnpm lint`, `pnpm typecheck`, `pnpm test` and the integration suites. Verify: all green, with failures reported rather than skipped.
 
+## 9. Continuous integration
+
+- [ ] 9.1 Add `.github/workflows/ci.yml` running on pull requests and pushes to `main`: one job on `ubuntu-latest`, Node from `.nvmrc`, pnpm with its store cached and `pnpm install --frozen-lockfile`, then `lint`, `typecheck`, `test`, `build` in that order. Verify: a PR that breaks a lint rule fails the check, and a clean branch goes green.
+- [ ] 9.2 Add a second job for the Testcontainers integration suites, gated on the unit job passing. GitHub runners already provide a Docker daemon, so no service containers are needed - the suites bring up their own Postgres. Give the job an explicit timeout so a hung container fails the run instead of burning minutes. Verify: the integration script passes in CI against a throwaway database, and a failure names the missing container rather than timing out silently.
+- [ ] 9.3 On `main` only, build both images from the multi-stage Dockerfile (api and worker start commands) without pushing them, so a broken build surfaces on merge rather than at deploy time. Verify: a deliberate break in the Dockerfile fails the `main` run while PR checks stay green.
+- [ ] 9.4 Add the workflow status badge to `README.md`, directly under the title. Verify: the badge resolves on the public repository page.
+
 ## Workflow follow-up
 
 - Archive this change once every task above is complete and verified: `openspec archive bootstrap-batch-pipeline`, which promotes the four delta specs into `openspec/specs/`.

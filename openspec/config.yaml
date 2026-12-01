@@ -17,7 +17,9 @@ context: |
   - One change per stage, archived before the next begins. Stage order: this pipeline, then webhook
     delivery plus the enrichment cache and dashboard, then observability plus the event log and the
     Kubernetes manifests.
-  - There is no CI pipeline yet; "verified" means commands run locally and reported honestly.
+  - Every change must stay green in CI: lint, typecheck, unit tests and build, with the
+    Testcontainers suites behind them. "Verified" means a command was run and its result reported
+    honestly, never assumed.
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.

@@ -41,7 +41,7 @@ Each stage is a separate OpenSpec change, archived before the next begins.
 | Dashboard        | Next.js 16, TanStack Query, Tailwind 4 | Server components by default; the dashboard reads the same contracts the API publishes.              |
 | Local Kubernetes | kind, in stage 3                       | Throwaway cluster in Docker; manifests that are applied, not just linted.                            |
 | Module system    | CommonJS + Jest                        | Against the CLI's new ESM/Vitest default: Testcontainers, ts-jest and Prisma are best-trodden there. |
-| CI               | None for now                           | Recorded in the README's "deliberately not done"; the local gate is the pre-commit review chain.     |
+| CI               | GitHub Actions                         | Unit gate on every PR, integration suites behind it, images built on main, badge in the README.      |
 
 ### Both a task queue and an event log, deliberately
 
