@@ -42,19 +42,13 @@ openapi.json
 # Claude Code local overrides
 .claude/settings.local.json
 
-# Local-only session context. Never committed: it is the working companion to
-# LEARNING/ and is written for this machine, not for readers of the repo.
+# Local-only context files, never committed
 CLAUDE.local.md
-
-# Working notes - kept locally, not published
 LEARNING/
 
-# Employer/client tooling that my-kit copies in from ~/.claude - MUST NOT reach this
-# public repo. kit-init pulls every global skill and agent into .claude/, and the jira
-# skill ships a real .env (JIRA_USER_EMAIL + a 192-char JIRA_API_TOKEN); the three
-# agents below were written for a different codebase (Express/Sequelize, client
-# component names) and contradict this project's rules. They are deleted here, and
-# ignored so a later `kit-init` re-run cannot leak them.
+# Tooling that my-kit copies in from the global ~/.claude directory. It belongs to
+# other projects, carries its own configuration, and has no place in this repo.
+# Deleted here, and ignored so a later `kit-init` re-run cannot restore it.
 .claude/skills/jira/
 .claude/agents/bugFixAgent.md
 .claude/agents/jira-spec-implementer.md
