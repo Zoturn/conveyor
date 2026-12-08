@@ -3,8 +3,11 @@
   "compilerOptions": {
     // The build config excludes the spec files, so ts-jest compiles them as
     // stand-alone files and the jest globals are not in scope. Declaring them
-    // here is what makes `describe` and `expect` resolve.
-    "types": ["jest"]
+    // here is what makes `describe` and `expect` resolve. Naming any type
+    // package turns off the automatic inclusion of all of them, so `node` has
+    // to be listed too - hash.ts imports node:crypto, and a spec that reaches
+    // it would otherwise fail to compile.
+    "types": ["jest", "node"]
   },
   "include": ["src/**/*"],
   "exclude": ["dist"]

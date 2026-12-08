@@ -1,0 +1,4 @@
+# pnpm writes this file in its own format; reformatting it only makes the next
+# `pnpm install` rewrite it back, producing a diff of thousands of lines that
+# says nothing.
+pnpm-lock.yaml

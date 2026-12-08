@@ -48,8 +48,30 @@ holds the process open, and 5.6 is where draining on `SIGTERM` gets its tests.
 
 ## 3. Shared contracts
 
-- [ ] 3.1 Declare the uploaded record schema and the public API response schemas in `@conveyor/contracts`. Verify: unit tests covering accepted rows and each rejection reason, with types inferred (no hand-written interfaces).
-- [ ] 3.2 Declare the enrichment job payload schema and the helpers that derive the batch payload hash and the deterministic `jobId` from batch id plus record position. Verify: unit tests proving the same input yields the same hash and job id across calls, and that different positions never collide.
+- [x] 3.1 Declare the uploaded record schema and the public API response schemas in `@conveyor/contracts`. Verify: unit tests covering accepted rows and each rejection reason, with types inferred (no hand-written interfaces).
+- [x] 3.2 Declare the enrichment job payload schema and the helpers that derive the batch payload hash and the deterministic `jobId` from batch id plus record position. Verify: unit tests proving the same input yields the same hash and job id across calls, and that different positions never collide.
+
+Verified: 66 unit tests across five suites in `packages/contracts` (`pnpm -F @conveyor/contracts
+test`), and 9 integration tests in `packages/db` including the new status-model comparison
+(`pnpm test:integration`, Docker running). `pnpm build`, `pnpm typecheck`, `pnpm test` and
+`pnpm lint` all pass.
+
+Decisions this group had to make, because no spec fixes them:
+
+- **The record's fields.** No capability spec says what a row contains, so the schema takes the
+  three the enrichment provider can act on: a required `email`, and an optional `name` and
+  `companyDomain`. Unknown keys are stripped rather than rejected - an extra spreadsheet column is
+  a normal thing to receive. The email is not lower-cased (the local part is case-sensitive by
+  RFC 5321); the domain is (DNS is not).
+- **A status module beyond the task's wording.** The response schemas need the batch state and
+  record status as values a dashboard can filter on, so they are declared in
+  `packages/contracts/src/status.ts` rather than imported from the generated Prisma client, which
+  no browser consumer can import. `schema.prisma` necessarily repeats them, so
+  `packages/db/test/status-model.integration.spec.ts` compares the contract's lists against the
+  Postgres enums in both directions and fails if either side gains or loses a value.
+- **`packages/contracts` now names `@types/node`.** TypeScript 6 no longer pulls every package
+  under `node_modules/@types` into a program by itself, so `types: ["node"]` in the package's
+  tsconfig is what makes `hash.ts`'s `node:crypto` import resolve at all.
 
 ## 4. Batch intake — implements `batch-intake`
 

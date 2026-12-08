@@ -2,7 +2,12 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    // TypeScript 6 no longer pulls every package under node_modules/@types into
+    // a program on its own, so a package that uses a Node built-in has to name
+    // the type package it needs. hash.ts imports node:crypto; without this line
+    // that import does not resolve at all.
+    "types": ["node"]
   },
   "include": ["src/**/*"],
   // Tests are type-checked by ts-jest when they run; keeping them out of the
