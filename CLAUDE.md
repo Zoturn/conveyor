@@ -52,6 +52,9 @@ k8s manifests run on kind.
   `StandardSchemaValidationPipe`. This overrides the class-validator instruction in
   `.claude/rules/nestjs.md`.
 - **No Storybook in this project**, so disregard the Storybook instruction in `.claude/rules/react.md`.
+- **`@conveyor/contracts`' main entry point is browser-safe.** The dashboard is a consumer, so
+  anything reaching for a Node built-in lives behind a subpath (`@conveyor/contracts/hash`) rather
+  than in `index.ts`. The package emits CommonJS, so a re-export is a `require` no bundler can drop.
 - **Guarantees live in the schema.** Unique constraints and deterministic job ids are what make
   replays safe; never rely on application-level timing for correctness.
 - **Nothing is done without tests.** Unit tests are Docker-free; integration tests use Testcontainers

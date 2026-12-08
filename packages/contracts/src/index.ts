@@ -8,6 +8,14 @@
 //
 // Every type here is inferred from its schema. None is hand-written, so a type
 // and the validation that is supposed to produce it cannot disagree.
+//
+// This entry point is browser-safe, and that is a property of the file list
+// rather than of a comment. `hash.ts` imports `node:crypto`, and tsc emits
+// CommonJS here, so a `require` of it from this barrel is not something a
+// bundler can shake out: one re-export line would be enough to pull a Node
+// built-in into the dashboard's client graph. It is reachable as
+// `@conveyor/contracts/hash` instead - see the `exports` map in package.json,
+// and `index.spec.ts`, which fails if it ever reappears below.
 
 export { envSchema, parseEnv } from './env';
 export type { Env } from './env';
@@ -29,11 +37,6 @@ export {
   recordPositionSchema,
 } from './job';
 export type { EnrichmentJob } from './job';
-
-// Reaches for node:crypto, so it is for the API and the worker rather than a
-// browser consumer.
-export { batchPayloadHash, createBatchPayloadHasher } from './hash';
-export type { BatchPayloadHasher, PayloadHash } from './hash';
 
 export {
   batchAcceptedResponseSchema,

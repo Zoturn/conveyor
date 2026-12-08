@@ -69,6 +69,12 @@ Decisions this group had to make, because no spec fixes them:
   no browser consumer can import. `schema.prisma` necessarily repeats them, so
   `packages/db/test/status-model.integration.spec.ts` compares the contract's lists against the
   Postgres enums in both directions and fails if either side gains or loses a value.
+- **The hash is behind a subpath, not in the barrel.** `hash.ts` imports `node:crypto` and this
+  package compiles to CommonJS, so re-exporting it from `index.ts` put an unconditional
+  `require("./hash")` in `dist/index.js` - which no bundler can shake out, so a dashboard client
+  component importing any schema at all would have pulled a Node built-in into the browser graph.
+  It is reachable as `@conveyor/contracts/hash`; `src/index.spec.ts` fails if it returns to the
+  main entry point.
 - **`packages/contracts` now names `@types/node`.** TypeScript 6 no longer pulls every package
   under `node_modules/@types` into a program by itself, so `types: ["node"]` in the package's
   tsconfig is what makes `hash.ts`'s `node:crypto` import resolve at all.

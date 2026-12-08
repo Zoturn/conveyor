@@ -2,7 +2,17 @@
   "name": "@conveyor/contracts",
   "version": "0.0.1",
   "private": true,
-  "description": "One schema per shape, shared by the HTTP boundary, the job payloads and the webhook bodies",
+  "description": "One schema per shape, shared by the HTTP boundary and the job payloads",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./hash": {
+      "types": "./dist/hash.d.ts",
+      "default": "./dist/hash.js"
+    }
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
