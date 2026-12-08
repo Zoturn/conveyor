@@ -10,17 +10,25 @@
     "prisma"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "typecheck": "prisma generate && tsc --noEmit -p tsconfig.json",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "test:integration": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.integration.config.js"
   },
   "devDependencies": {
-    "prisma": "^7.10.1"
+    "@testcontainers/postgresql": "^12.2.2",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.0.0",
+    "dotenv": "^18.0.10",
+    "jest": "^30.5.2",
+    "prisma": "^7.10.1",
+    "ts-jest": "^29.4.15"
   },
   "dependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1"
   }
 }

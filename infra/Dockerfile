@@ -33,12 +33,10 @@ COPY apps/worker/package.json apps/worker/
 COPY apps/dashboard/package.json apps/dashboard/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
-# The `...` suffix means "and everything these depend on". @conveyor/db is named
-# explicitly because the apps do not import it yet, and a filter that resolves to
-# nothing would leave the runtime stage with no compiled database module. The
-# dashboard is excluded on purpose: Next.js and its toolchain have no business in
-# a server image.
-RUN pnpm install --frozen-lockfile --filter "@conveyor/api..." --filter "@conveyor/worker..." --filter "@conveyor/db..."
+# The `...` suffix means "and everything these depend on", which is what pulls
+# in @conveyor/contracts and @conveyor/db. The dashboard is excluded on purpose:
+# Next.js and its toolchain have no business in a server image.
+RUN pnpm install --frozen-lockfile --filter "@conveyor/api..." --filter "@conveyor/worker..."
 
 # --- build --------------------------------------------------------------------
 FROM deps AS build
@@ -49,7 +47,7 @@ COPY apps/api apps/api
 COPY apps/worker apps/worker
 # pnpm runs these in dependency order, so the shared packages are compiled before
 # the apps that import their type declarations.
-RUN pnpm --filter "@conveyor/api..." --filter "@conveyor/worker..." --filter "@conveyor/db..." run build
+RUN pnpm --filter "@conveyor/api..." --filter "@conveyor/worker..." run build
 
 # --- runtime dependencies -----------------------------------------------------
 # A second install rather than pruning the first: --prod resolves the tree
@@ -62,7 +60,7 @@ COPY apps/worker/package.json apps/worker/
 COPY apps/dashboard/package.json apps/dashboard/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
-RUN pnpm install --prod --frozen-lockfile --filter "@conveyor/api..." --filter "@conveyor/worker..." --filter "@conveyor/db..."
+RUN pnpm install --prod --frozen-lockfile --filter "@conveyor/api..." --filter "@conveyor/worker..."
 
 # --- runtime ------------------------------------------------------------------
 FROM base AS runtime

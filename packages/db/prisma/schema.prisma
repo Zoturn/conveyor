@@ -1,0 +1,131 @@
+// The storage layer, and with it most of the service's correctness.
+//
+// Three unique constraints here are not hygiene - they are the enforcement
+// points for guarantees the application cannot make on its own, because at
+// least-once delivery means every one of these situations will happen:
+//
+//   batches.idempotency_key              one batch per client submission
+//   batch_records (batch_id, position)   one record per row of the upload
+//   enrichment_results.batch_record_id   one result per record, ever
+//
+// Anything relying on application-level timing instead would be a race.
+
+generator client {
+  // Prisma 7's generator emits TypeScript rather than a prebuilt client in
+  // node_modules, so it is compiled by this package's own `tsc` and lands in
+  // `dist/` alongside everything else. It is generated, so it is not committed.
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  // The connection string lives in prisma7.config.ts: Prisma 7 removed `url`
+  // from this block, and reads no .env file on its own.
+  provider = "postgresql"
+}
+
+/// Where a batch is in its life. A batch moves forward only: `pending` once it
+/// is persisted, `processing` once any record leaves `pending`, and one of the
+/// two terminal states once every record is terminal.
+enum BatchState {
+  pending
+  processing
+  completed
+  completed_with_failures
+}
+
+/// Where one record is in its life. `enriched` and `failed` are terminal;
+/// `in_flight` means a worker holds it, which a crash can leave behind, so it
+/// is not a promise that anything is still running.
+enum RecordStatus {
+  pending
+  in_flight
+  enriched
+  failed
+}
+
+/// One upload.
+model Batch {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  /// The client's statement of which submission this is. Unique on its own, not
+  /// paired with the hash: that is what lets a reused key carrying different
+  /// bytes be rejected as a conflict instead of quietly becoming a second
+  /// batch. The hash below is then compared to tell a genuine retry (return the
+  /// original batch) from a misuse of the key (refuse it).
+  idempotencyKey String @unique @map("idempotency_key")
+
+  /// SHA-256 of the uploaded bytes, as 64 hex characters.
+  payloadHash String @map("payload_hash") @db.Char(64)
+
+  /// Stored rather than counted: the status endpoint reports progress as counts
+  /// against a total, and that total must not change if records are deleted.
+  totalRecords Int @map("total_records")
+
+  state     BatchState @default(pending)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  records BatchRecord[]
+
+  @@map("batches")
+}
+
+/// One row of one upload, and the unit of work the queue deals in.
+model BatchRecord {
+  id      String @id @default(uuid(7)) @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+
+  /// Zero-based position in the uploaded file, fixed for the life of the batch
+  /// so a failure can be traced back to a line the client can look at. Unique
+  /// within the batch, which is also what makes a replayed fan-out harmless.
+  position Int
+
+  /// The record as uploaded, after validation against the record schema.
+  payload Json
+
+  status   RecordStatus @default(pending)
+
+  /// How many times a worker has run this record. Externally visible, so a
+  /// client can see a record took three tries rather than guessing.
+  attempts Int          @default(0)
+
+  /// The last failure, kept so a failed record can be diagnosed without
+  /// reading process logs. Retriability is recorded because it is a decision
+  /// the code made, and a wrong classification is the thing to look for.
+  lastError          String?  @map("last_error")
+  lastErrorRetriable Boolean? @map("last_error_retriable")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  batch  Batch             @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  result EnrichmentResult?
+
+  @@unique([batchId, position])
+  /// The status endpoint counts a batch's records by status, and the job list
+  /// filters by it; both are always scoped to one batch.
+  @@index([batchId, status])
+  @@map("batch_records")
+}
+
+/// The provider's answer for one record.
+model EnrichmentResult {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  /// Unique, which is the whole point of this table's shape. A job may run more
+  /// than once - after a crash, a lost acknowledgement, or two workers racing
+  /// on the same record - and this is what makes the second run leave one row
+  /// rather than two. The write is an upsert against this constraint.
+  batchRecordId String @unique @map("batch_record_id") @db.Uuid
+
+  /// The provider's response, stored as received.
+  data Json
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  batchRecord BatchRecord @relation(fields: [batchRecordId], references: [id], onDelete: Cascade)
+
+  @@map("enrichment_results")
+}

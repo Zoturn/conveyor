@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { parseEnv } from '@conveyor/contracts';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [
@@ -29,6 +30,10 @@ import { AppService } from './app.service';
       // that an empty environment is supposed to produce.
       ignoreEnvFile: process.env.NODE_ENV === 'test',
     }),
+
+    // Connects during startup and disconnects on shutdown, so a bad
+    // connection is a boot failure and a SIGTERM releases the pool.
+    PrismaModule,
   ],
   controllers: [AppController],
   providers: [AppService],

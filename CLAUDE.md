@@ -34,14 +34,15 @@ k8s manifests run on kind.
 
 ## Commands
 
-| Command          | Does                                             |
-| ---------------- | ------------------------------------------------ |
-| `pnpm dev`       | every part in watch mode (turbo)                 |
-| `pnpm build`     | build all parts                                  |
-| `pnpm test`      | unit tests everywhere                            |
-| `pnpm typecheck` | `tsc --noEmit` per part                          |
-| `pnpm lint`      | oxlint on the Nest apps, eslint on the dashboard |
-| `pnpm format`    | prettier over the repo                           |
+| Command                 | Does                                             |
+| ----------------------- | ------------------------------------------------ |
+| `pnpm dev`              | every part in watch mode (turbo)                 |
+| `pnpm build`            | build all parts                                  |
+| `pnpm test`             | unit tests everywhere, no Docker needed          |
+| `pnpm test:integration` | Testcontainers suites; needs a Docker daemon     |
+| `pnpm typecheck`        | `tsc --noEmit` per part                          |
+| `pnpm lint`             | oxlint on the Nest apps, eslint on the dashboard |
+| `pnpm format`           | prettier over the repo                           |
 
 ## Conventions
 
@@ -60,6 +61,7 @@ k8s manifests run on kind.
   against either.
 
 <!-- my-kit:start -->
+
 @.claude/rules/brainstorming.md
 @.claude/rules/model-advice.md
 @.claude/rules/nestjs.md

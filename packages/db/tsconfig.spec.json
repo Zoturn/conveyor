@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // The build config covers src only, so ts-jest compiles the test files as
+    // stand-alone files with no jest globals in scope. Declaring them here is
+    // what makes `describe` and `expect` resolve.
+    "types": ["jest", "node"]
+  },
+  "include": ["src/**/*", "test/**/*"],
+  "exclude": ["dist"]
+}

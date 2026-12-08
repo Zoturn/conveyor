@@ -15,10 +15,36 @@ rather than broken.
 
 ## 2. Database schema and the constraints that carry the guarantees
 
-- [ ] 2.1 Define the Prisma schema for `batches`, `batch_records` and `enrichment_results`, including `UNIQUE (idempotency_key, payload_hash)` on batches, `UNIQUE (batch_id, position)` on records and `UNIQUE (batch_record_id)` on results, and generate the first migration. Verify: `prisma migrate dev` applies cleanly and `prisma migrate diff` reports no drift.
-- [ ] 2.2 Export a Prisma client module from `@conveyor/db` and wire it into both Nest apps with shutdown-aware connection handling. Verify: `pnpm typecheck` passes and both apps connect on boot and disconnect on `SIGTERM`.
-- [ ] 2.3 Add a Testcontainers Postgres harness that runs migrations against a throwaway database, exposed as a separate test script. Verify: the integration script passes with Docker running and exits with a clear "Docker not available" message without it.
-- [ ] 2.4 Add an integration test asserting each unique constraint rejects its duplicate at the database level. Verify: three failing-insert tests pass against the real schema.
+- [x] 2.1 Define the Prisma schema for `batches`, `batch_records` and `enrichment_results`, including `UNIQUE (idempotency_key)` on batches, `UNIQUE (batch_id, position)` on records and `UNIQUE (batch_record_id)` on results, and generate the first migration. Verify: `prisma migrate dev` applies cleanly and `prisma migrate diff` reports no drift.
+- [x] 2.2 Export a Prisma client module from `@conveyor/db` and wire it into both Nest apps with shutdown-aware connection handling. Verify: `pnpm typecheck` passes and both apps connect on boot and disconnect on `SIGTERM`.
+- [x] 2.3 Add a Testcontainers Postgres harness that runs migrations against a throwaway database, exposed as a separate test script. Verify: the integration script passes with Docker running and exits with a clear "Docker not available" message without it.
+- [x] 2.4 Add an integration test asserting each unique constraint rejects its duplicate at the database level. Verify: three failing-insert tests pass against the real schema.
+
+Two deviations from this group as it was first written, both deliberate:
+
+**The batch constraint is `UNIQUE (idempotency_key)`, not `UNIQUE (idempotency_key, payload_hash)`.**
+The composite cannot enforce what `batch-intake` requires. Its "Same key with different content
+is a conflict" scenario asks for `409`, and under a composite constraint a reused key carrying
+different bytes produces a _different_ tuple - so the insert succeeds and the client silently gets a
+second batch. With the constraint on the key alone, the collision is caught, the stored hash is
+compared, and the two cases separate: an equal hash is a genuine retry answered with `200` and the
+original batch, a different one is the conflict. The hash is still stored and still unique per key;
+it is the comparison value rather than part of the key. `accepts identical content under a different
+key` in the integration suite pins the other half of that requirement.
+
+**Where the Nest wiring lives changed.** `@conveyor/db` exports `Database`, a framework-free class
+that owns the driver-adapter decision, and each app has its own `src/prisma` module. Exporting a
+Nest module from the shared package does not survive a pnpm workspace: as a dependency it resolves
+its own copy of the framework, so the `ConfigService` class it injects is a different injection
+token than the application's and Nest cannot resolve it; as a peer dependency it is absent from the
+package's own `node_modules` after `pnpm install --prod`, so the container dies with
+MODULE_NOT_FOUND. Both failures were observed here, in that order.
+
+Not verified in this group: the worker disconnecting on `SIGTERM`. It connects on boot and the API
+does both (`Disconnected from Postgres`, exit 0, on `docker compose stop`), but the worker process
+still ends as soon as its bootstrap finishes - `$connect()` through a driver adapter leaves no open
+socket to hold the event loop - so no signal ever reaches it. Task 5.1 gives it a consumer that
+holds the process open, and 5.6 is where draining on `SIGTERM` gets its tests.
 
 ## 3. Shared contracts
 

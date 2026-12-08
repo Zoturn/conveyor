@@ -1,9 +1,25 @@
 // The data layer.
 //
-// Re-exports the generated Prisma client and the helpers that carry the
-// storage-level guarantees: the unique constraints that make a re-delivered
-// job a no-op rather than a duplicate row.
+// Exports the generated Prisma client and the one class that knows how this
+// project connects to Postgres. The storage-level guarantees live in
+// prisma/schema.prisma: three unique constraints that make a replayed upload, a
+// replayed fan-out and a re-executed job no-ops rather than duplicate rows.
 //
-// Populated by the batch-intake change; intentionally empty until then.
+// This package deliberately depends on no web framework; database.ts says why.
 
-export {};
+export { Database } from './database';
+export type { PrismaConnection } from './database';
+
+// The generated client's own surface: the `Prisma` namespace (input types, and
+// `Prisma.PrismaClientKnownRequestError` for catching a unique violation), the
+// enums that are the status models the specs describe, and the model types.
+//
+// `PrismaClient` itself is exported as a type only. Constructing one directly
+// throws - Prisma 7 requires a driver adapter - so `Database` is the way in.
+export { Prisma, BatchState, RecordStatus } from './generated/prisma/client';
+export type {
+  PrismaClient,
+  Batch,
+  BatchRecord,
+  EnrichmentResult,
+} from './generated/prisma/client';

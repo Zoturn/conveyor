@@ -5,13 +5,25 @@ packages:
   - 'packages/*'
 
 # pnpm 11 refuses to run a dependency's install scripts unless it is listed
-# here (the old key was `onlyBuiltDependencies`). Both of these compile a
-# native binary on install and are load-bearing:
+# here (the old key was `onlyBuiltDependencies`), and it refuses to install at
+# all while any entry is still the placeholder it writes. So every package that
+# wants to run a script needs a deliberate yes or no.
+#
+# Allowed, because each compiles a native binary that is load-bearing:
 #   esbuild          - Next.js and Turborepo build through it
 #   @parcel/watcher  - what `nest start --watch` uses to see file changes
+#   unrs-resolver    - oxlint's module resolver
+#   prisma, @prisma/engines - the CLI's own install step
+#
+# Declined, because all three are optional accelerators for Testcontainers'
+# remote-Docker-over-SSH transport, which nothing here uses. They fall back to
+# pure JavaScript, so the only thing refusing them costs is a compiler run.
 allowBuilds:
   '@parcel/watcher': true
   '@prisma/engines': true
+  cpu-features: false
   esbuild: true
   prisma: true
+  protobufjs: false
+  ssh2: false
   unrs-resolver: true

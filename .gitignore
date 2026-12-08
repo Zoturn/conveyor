@@ -42,6 +42,10 @@ openapi.json
 # Claude Code local overrides
 .claude/settings.local.json
 
+# Prisma generates its client as TypeScript source. It is compiled into dist like
+# the rest of the package, so it is build output rather than something to review.
+packages/db/src/generated/
+
 # Local-only context files, never committed
 CLAUDE.local.md
 LEARNING/
