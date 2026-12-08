@@ -1,0 +1,32 @@
+# Keep the build context small and the image honest: everything the build needs
+# is either a manifest or a source file, and anything built on a developer's
+# machine must be rebuilt inside the image rather than copied in.
+.git
+.github
+node_modules
+**/node_modules
+dist
+**/dist
+.next
+**/.next
+.turbo
+**/.turbo
+coverage
+**/coverage
+*.tsbuildinfo
+
+# Never let a real environment file reach a layer.
+.env
+.env.*
+!.env.example
+
+# Not part of any image.
+.claude
+.idea
+.vscode
+openspec
+docs
+LEARNING
+CLAUDE.md
+CLAUDE.local.md
+README.md

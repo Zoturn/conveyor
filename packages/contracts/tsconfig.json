@@ -4,5 +4,8 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*"],
+  // Tests are type-checked by ts-jest when they run; keeping them out of the
+  // build means the published package holds only the contracts themselves.
+  "exclude": ["src/**/*.spec.ts", "dist"]
 }

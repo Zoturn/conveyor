@@ -11,5 +11,7 @@ packages:
 #   @parcel/watcher  - what `nest start --watch` uses to see file changes
 allowBuilds:
   '@parcel/watcher': true
+  '@prisma/engines': true
   esbuild: true
+  prisma: true
   unrs-resolver: true

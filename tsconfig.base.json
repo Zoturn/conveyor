@@ -5,6 +5,10 @@
     "lib": ["ES2023"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    // NodeNext decides per file whether it is ESM or CommonJS, so a file must be
+    // compilable on its own. Required by the per-file transpilers that read this
+    // config (ts-jest, and the bundlers downstream of it).
+    "isolatedModules": true,
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,

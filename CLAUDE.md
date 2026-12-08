@@ -60,7 +60,6 @@ k8s manifests run on kind.
   against either.
 
 <!-- my-kit:start -->
-
 @.claude/rules/brainstorming.md
 @.claude/rules/model-advice.md
 @.claude/rules/nestjs.md
@@ -69,6 +68,7 @@ k8s manifests run on kind.
 @.claude/rules/postgres.md
 @.claude/rules/react.md
 @.claude/rules/spec-gate.md
+@.claude/rules/testing.md
 @.claude/rules/typescript.md
 @.claude/rules/workflow.md
 <!-- my-kit:end -->

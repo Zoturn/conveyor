@@ -1,0 +1,96 @@
+# Local pipeline: the two stateful services the batch pipeline needs, plus the two
+# application processes built from one image.
+#
+# Day-to-day you only need the data services:
+#   docker compose -f infra/docker-compose.yml up -d postgres redis
+# The app services are here so the built images can be exercised the way they will
+# run in Kubernetes - as two processes against shared Postgres and Redis.
+#
+# Credentials below are local-only development values and are intentionally literal:
+# nothing here interpolates from a host .env, so the file behaves identically on every
+# machine. The applications read their own configuration from ../.env.
+name: conveyor
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: conveyor
+      POSTGRES_PASSWORD: conveyor
+      POSTGRES_DB: conveyor
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # -U and -d matter: without them pg_isready asks for the root role and the
+      # container reports healthy before the application database exists.
+      test: ['CMD-SHELL', 'pg_isready -U conveyor -d conveyor']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    # noeviction is not a preference: BullMQ keeps job state in Redis, so an eviction
+    # policy that drops keys under memory pressure silently loses queued work.
+    # appendonly keeps the queue across a restart of this container.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      # The build needs the whole workspace: the lockfile, both shared packages and
+      # the app itself. Hence the repository root as context.
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: api
+    env_file:
+      # Optional so the stack starts on a fresh clone before anyone has run
+      # `cp .env.example .env`; the values below cover what the apps need.
+      - path: ../.env
+        required: false
+    environment:
+      # Inside the compose network the services are reachable by name, which overrides
+      # the localhost URLs a developer uses from the host.
+      DATABASE_URL: postgresql://conveyor:conveyor@postgres:5432/conveyor
+      REDIS_URL: redis://redis:6379
+    ports:
+      - '3000:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: worker
+    env_file:
+      # Optional so the stack starts on a fresh clone before anyone has run
+      # `cp .env.example .env`; the values below cover what the apps need.
+      - path: ../.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://conveyor:conveyor@postgres:5432/conveyor
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  redis-data:

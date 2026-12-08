@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // The build config excludes the spec files, so ts-jest compiles them as
+    // stand-alone files and the jest globals are not in scope. Declaring them
+    // here is what makes `describe` and `expect` resolve.
+    "types": ["jest"]
+  },
+  "include": ["src/**/*"],
+  "exclude": ["dist"]
+}

@@ -2,10 +2,16 @@
 
 ## 1. Local infrastructure and configuration
 
-- [ ] 1.1 Write `infra/docker-compose.yml` with Postgres 17 and Redis 7, each with a healthcheck and a named volume. Verify: `docker compose up -d` leaves both containers `healthy` and `docker compose down -v` cleans up.
-- [ ] 1.2 Add a zod-validated environment schema to `@conveyor/contracts` and load it through `@nestjs/config` in both apps, failing fast with a readable message on a missing or malformed variable. Verify: unit tests covering a valid env, a missing required key and a malformed port; both apps refuse to boot without `DATABASE_URL`.
-- [ ] 1.3 Write `.env.example` covering every key the schema requires, and confirm it is the only env file committed. Verify: `git check-ignore .env` passes and a fresh clone boots from `.env.example` alone.
-- [ ] 1.4 Write one multi-stage `Dockerfile` producing an api image and a worker image (same build, different start commands), on a pinned `node:24` base. Verify: both images build and start against the compose services.
+- [x] 1.1 Write `infra/docker-compose.yml` with Postgres 17 and Redis 7, each with a healthcheck and a named volume. Verify: `docker compose up -d` leaves both containers `healthy` and `docker compose down -v` cleans up.
+- [x] 1.2 Add a zod-validated environment schema to `@conveyor/contracts` and load it through `@nestjs/config` in both apps, failing fast with a readable message on a missing or malformed variable. Verify: unit tests covering a valid env, a missing required key and a malformed port; both apps refuse to boot without `DATABASE_URL`.
+- [x] 1.3 Write `.env.example` covering every key the schema requires, and confirm it is the only env file committed. Verify: `git check-ignore .env` passes and a fresh clone boots from `.env.example` alone.
+- [x] 1.4 Write one multi-stage `Dockerfile` producing an api image and a worker image (same build, different start commands), on a pinned `node:24` base. Verify: both images build and start against the compose services.
+
+State after this group: the worker container boots fully — it validates its environment and
+initialises its modules against the compose services — and then exits 0, because a process with no
+HTTP server and no queue consumer has nothing holding its event loop open. Task 5.1 is what gives it
+one. Until then `docker compose ps` shows `conveyor-worker-1` as `exited`, and that is correct
+rather than broken.
 
 ## 2. Database schema and the constraints that carry the guarantees
 
