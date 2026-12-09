@@ -87,10 +87,15 @@ Decisions this group had to make, because no spec fixes them:
 - [x] 4.4 Preserve each record's upload position through parse and persistence. Verify: a test asserting a failed record reports the row number it occupied in the source file.
 - [x] 4.5 Describe the endpoints with `@nestjs/swagger`, generating `openapi.json` at build. Verify: the docs route renders every intake endpoint and its error responses.
 
-Verified: 21 e2e tests in `apps/api` through the running server against a throwaway Postgres
+Verified: 23 e2e tests in `apps/api` through the running server against a throwaway Postgres
 (`pnpm test:e2e`), 21 Docker-free unit tests in the same app, the 9 `packages/db` integration tests,
 and `pnpm build`, `pnpm typecheck`, `pnpm test` and `pnpm lint`. `openapi.json` is generated at
 build and contains the endpoint with all seven of its status codes.
+
+Two of those e2e tests send a ~500 KB file, because the rest are small enough for the stream buffers
+to hold whole - which means the body has finished arriving before the first row is validated, and a
+refusal "mid-stream" is not actually mid-stream. A refusal that abandons the rest of an upload only
+has to be right under the larger input, so that is the input those two use.
 
 Note that 4.2's "no queued jobs survive" is satisfied trivially for now: nothing is enqueued until
 task 5.1. The ordering is deliberate - a crash between the transaction and the enqueue leaves a

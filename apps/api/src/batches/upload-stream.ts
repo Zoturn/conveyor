@@ -33,6 +33,17 @@ export interface UploadFile {
   failure: () => Error | undefined;
 
   /**
+   * Give up on the rest of the body and let the connection finish.
+   *
+   * A consumer that stops reading early - the record limit tripped, the CSV
+   * would not tokenize - leaves the remainder of the upload unread. That is
+   * not merely untidy: the unread bytes keep the socket open, and busboy stops
+   * on backpressure and so never reports the body as closed. Call this instead
+   * of waiting for an end that is no longer coming.
+   */
+  abandon: () => void;
+
+  /**
    * Resolves when the whole multipart body has been read, and rejects if it
    * turned out not to be one file.
    *
@@ -240,6 +251,11 @@ export function readUpload(options: ReadUploadOptions): Promise<UploadFile> {
         content,
         digest: () => hasher.digest(),
         failure: () => failure,
+        abandon: () => {
+          content.destroy();
+          stream.resume();
+          abandon();
+        },
         settled,
       });
     });

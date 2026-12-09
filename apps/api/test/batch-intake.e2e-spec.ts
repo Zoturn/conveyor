@@ -379,4 +379,55 @@ describeWithPostgres('POST /v1/batches', () => {
       expect(response.body.invalidRowCount).toBe(5);
     });
   });
+
+  /**
+   * A body too large to be buffered before the first row is validated.
+   *
+   * Every other test in this file sends a file of a few hundred bytes, which
+   * the stream buffers hold whole - so busboy has already finished reading the
+   * request before the first row is looked at, and a refusal mid-iteration is
+   * never actually mid-stream. These two files are ~500 KB, which is past any
+   * of those buffers, so the upload is still arriving when the refusal happens.
+   * That is the only condition under which abandoning the rest of the body
+   * matters, and the only one that catches a request that answers nothing.
+   */
+  describe('a body too large to buffer', () => {
+    let streaming: StartedApi;
+
+    beforeAll(async () => {
+      streaming = await startApi(postgres, { UPLOAD_MAX_RECORDS: '5' });
+    }, 120_000);
+
+    afterAll(async () => {
+      await streaming?.stop();
+    }, 60_000);
+
+    const bigCsv = (badRowAt?: number): string =>
+      csv(
+        Array.from({ length: 10_000 }, (_, index) =>
+          index === badRowAt
+            ? `va"lue,bad,x`
+            : `row${String(index)}@example.test,Name ${String(index)},x${'y'.repeat(20)}`,
+        ),
+      );
+
+    it('answers when the record limit trips while the body is still arriving', async () => {
+      const response = await upload(streaming, bigCsv());
+
+      expect(response.status).toBe(413);
+      expect(response.body.code).toBe('payload_too_large');
+      expect(response.body.message).toContain('5 record limit');
+      await expect(prisma.batch.count()).resolves.toBe(0);
+    }, 30_000);
+
+    it('answers when the CSV stops tokenizing while the body is still arriving', async () => {
+      // Row 1, so the parser gives up long before the record limit would.
+      const response = await upload(streaming, bigCsv(1));
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('invalid_upload');
+      expect(response.body.message).toContain('the CSV could not be read');
+      await expect(prisma.batch.count()).resolves.toBe(0);
+    }, 30_000);
+  });
 });

@@ -198,14 +198,23 @@ export async function validateUpload(
       }
     }
   } catch (error) {
-    // The multipart layer's verdict outranks the parser's.
+    // The multipart layer's verdict still outranks the parser's: an oversized
+    // upload is truncated, and a truncated CSV usually fails to tokenize, so
+    // the parser's complaint would be "the CSV could not be read" when the
+    // honest answer is "it was too big".
     //
-    // An oversized upload is truncated, and a truncated CSV usually fails to
-    // tokenize - so the parser's complaint would be "the CSV could not be
-    // read" when the honest answer is "it was too big". Awaiting `settled`
-    // first means the real reason wins; if the body was fine, the parser's own
-    // objection stands.
-    await file.settled;
+    // But this asks rather than awaits, and the difference is the whole bug it
+    // replaces. Leaving the loop early destroys the parser, so nothing drains
+    // the upload any more, so busboy stops on backpressure and never reports
+    // the body closed - and `settled` only resolves when it does. Awaiting it
+    // here waits for an event that can no longer happen, and the request gets
+    // no answer at all. `failure` is readable now, without waiting.
+    const upstream = file.failure();
+    if (upstream) {
+      throw upstream;
+    }
+
+    file.abandon();
     throw error;
   }
 
