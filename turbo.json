@@ -12,7 +12,8 @@
       "outputs": [
         "dist/**",
         ".next/**",
-        "!.next/cache/**"
+        "!.next/cache/**",
+        "openapi.json"
       ]
     },
     "typecheck": {

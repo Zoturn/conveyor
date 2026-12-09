@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    // No build: consumers are ts-jest and tsc, which compile the source
+    // directly, which is why `main` points at src/index.ts. Nothing emits, so
+    // nothing of this package can end up in an image.
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*"]
+}

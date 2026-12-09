@@ -2,7 +2,7 @@ import { batchStateSchema, recordStatusSchema } from '@conveyor/contracts';
 import {
   isDockerAvailable,
   refuseOrWarnAboutMissingDocker,
-  startPostgres,
+  startDatabase,
 } from './postgres-harness';
 import type { Harness } from './postgres-harness';
 
@@ -30,7 +30,7 @@ import type { Harness } from './postgres-harness';
 
 const dockerUp = isDockerAvailable();
 if (!dockerUp) {
-  refuseOrWarnAboutMissingDocker();
+  refuseOrWarnAboutMissingDocker('status-model integration suite');
 }
 const describeWithPostgres = dockerUp ? describe : describe.skip;
 
@@ -44,7 +44,7 @@ describeWithPostgres('the status model in Postgres', () => {
   let labels: Map<string, string[]>;
 
   beforeAll(async () => {
-    harness = await startPostgres();
+    harness = await startDatabase();
 
     const rows = await harness.prisma.$queryRaw<EnumLabelRow[]>`
       SELECT t.typname AS enum_name, e.enumlabel AS label

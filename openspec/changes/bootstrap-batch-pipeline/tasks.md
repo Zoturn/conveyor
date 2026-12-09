@@ -81,11 +81,49 @@ Decisions this group had to make, because no spec fixes them:
 
 ## 4. Batch intake — implements `batch-intake`
 
-- [ ] 4.1 Implement `POST /v1/batches` accepting one multipart CSV or JSON file, parsed as a stream and validated row by row with a bounded error report. Verify: e2e tests for `202` on a valid CSV, `202` on valid JSON, `415` on another file type, `413` over the size limit, `422` on an invalid row and `422` on an empty file.
-- [ ] 4.2 Persist the batch and all records in one transaction using chunked `createMany`. Verify: an integration test that forces a mid-write failure and asserts no batch, record or job survives.
-- [ ] 4.3 Enforce idempotency on `Idempotency-Key` plus payload hash. Verify: e2e tests for `200` with the original id on identical resubmission, `409` on the same key with different bytes, `400` when the header is absent and a second batch for the same bytes under a new key.
-- [ ] 4.4 Preserve each record's upload position through parse and persistence. Verify: a test asserting a failed record reports the row number it occupied in the source file.
-- [ ] 4.5 Describe the endpoints with `@nestjs/swagger`, generating `openapi.json` at build. Verify: the docs route renders every intake endpoint and its error responses.
+- [x] 4.1 Implement `POST /v1/batches` accepting one multipart CSV or JSON file, parsed as a stream and validated row by row with a bounded error report. Verify: e2e tests for `202` on a valid CSV, `202` on valid JSON, `415` on another file type, `413` over the size limit, `422` on an invalid row and `422` on an empty file.
+- [x] 4.2 Persist the batch and all records in one transaction using chunked `createMany`. Verify: an integration test that forces a mid-write failure and asserts no batch, record or job survives.
+- [x] 4.3 Enforce idempotency on `Idempotency-Key` plus payload hash. Verify: e2e tests for `200` with the original id on identical resubmission, `409` on the same key with different bytes, `400` when the header is absent and a second batch for the same bytes under a new key.
+- [x] 4.4 Preserve each record's upload position through parse and persistence. Verify: a test asserting a failed record reports the row number it occupied in the source file.
+- [x] 4.5 Describe the endpoints with `@nestjs/swagger`, generating `openapi.json` at build. Verify: the docs route renders every intake endpoint and its error responses.
+
+Verified: 21 e2e tests in `apps/api` through the running server against a throwaway Postgres
+(`pnpm test:e2e`), 21 Docker-free unit tests in the same app, the 9 `packages/db` integration tests,
+and `pnpm build`, `pnpm typecheck`, `pnpm test` and `pnpm lint`. `openapi.json` is generated at
+build and contains the endpoint with all seven of its status codes.
+
+Note that 4.2's "no queued jobs survive" is satisfied trivially for now: nothing is enqueued until
+task 5.1. The ordering is deliberate - a crash between the transaction and the enqueue leaves a
+batch whose records are all `pending`, which is recoverable, where jobs pointing at records that do
+not exist would not be.
+
+Deviations from the design, each deliberate:
+
+- **The transaction does not span the client's upload.** The design note implies inserting as rows
+  arrive, which holds a Postgres connection for the duration of a client socket - a slow client
+  would then hold connections open and a handful would exhaust the pool. Validated records are
+  accumulated instead, bounded by `UPLOAD_MAX_RECORDS`, and written in one short transaction with
+  chunked `createMany`. The memory the design was protecting is bounded by the record cap.
+- **JSON is buffered, not streamed.** A JSON array cannot be validated incrementally without a
+  streaming parser, and the bytes have already passed the `UPLOAD_MAX_BYTES` transform before they
+  are parsed, so the buffer is bounded. Adding a dependency would buy nothing under that ceiling.
+- **`busboy` directly, not `FileInterceptor`.** Nest's file interceptor is multer, which buffers the
+  whole upload before a handler sees it - which would undo the streaming parse and the early size
+  limit this endpoint is built around. Busboy is multer's own engine.
+- **One error code added to `@conveyor/contracts`:** `invalid_upload`, for a request that is not one
+  multipart file (no file part, or more than one). The spec lists nine codes and none covers it;
+  reusing `unsupported_media_type` would tell a client to change its file format when the problem is
+  the shape of the request.
+- **The Testcontainers harness moved to a new private `packages/testing`.** `apps/api` needs it too,
+  and it could not come from `packages/db` without a dependency cycle. It hands back a connection
+  string and knows nothing about Prisma, so `@conveyor/db` can depend on it without it depending
+  back. Nothing builds it and nothing ships it.
+
+Also fixed here, because this group's tests live in the same suite: `pnpm test:e2e` had never run.
+The scaffolded `app.e2e-spec.ts` imported `AppModule` at the top of the file, and jest sets
+`NODE_ENV=test`, which makes `ConfigModule` ignore the .env file - so `DATABASE_URL` was unset and
+the application could not boot. It was committed green in group 1 because the script was never
+executed.
 
 ## 5. Fan-out, retry and shutdown — implements `job-fanout`
 

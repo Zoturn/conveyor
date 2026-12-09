@@ -15,12 +15,17 @@ packages:
 #   unrs-resolver    - oxlint's module resolver
 #   prisma, @prisma/engines - the CLI's own install step
 #
-# Declined, because all three are optional accelerators for Testcontainers'
-# remote-Docker-over-SSH transport, which nothing here uses. They fall back to
-# pure JavaScript, so the only thing refusing them costs is a compiler run.
+# Declined:
+#   cpu-features, protobufjs, ssh2 - optional accelerators for Testcontainers'
+#     remote-Docker-over-SSH transport, which nothing here uses. They fall back
+#     to pure JavaScript, so refusing them costs one compiler run.
+#   @scarf/scarf - arrives under @nestjs/swagger and its install script reports
+#     installation analytics to a third party. Nothing in this repo needs it to
+#     run, and an install should not phone home.
 allowBuilds:
   '@parcel/watcher': true
   '@prisma/engines': true
+  '@scarf/scarf': false
   cpu-features: false
   esbuild: true
   prisma: true

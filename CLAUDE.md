@@ -40,6 +40,7 @@ k8s manifests run on kind.
 | `pnpm build`            | build all parts                                  |
 | `pnpm test`             | unit tests everywhere, no Docker needed          |
 | `pnpm test:integration` | Testcontainers suites; needs a Docker daemon     |
+| `pnpm test:e2e`         | the API over HTTP; needs a Docker daemon         |
 | `pnpm typecheck`        | `tsc --noEmit` per part                          |
 | `pnpm lint`             | oxlint on the Nest apps, eslint on the dashboard |
 | `pnpm format`           | prettier over the repo                           |

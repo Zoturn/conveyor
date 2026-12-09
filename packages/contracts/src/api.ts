@@ -119,6 +119,11 @@ export const jobListQuerySchema = z.object({
 export const errorCodeSchema = z.enum([
   'unsupported_media_type',
   'payload_too_large',
+  // The request was not one multipart file: no file part, or more than one.
+  // Distinct from `unsupported_media_type`, which is a file of the wrong kind,
+  // and from `empty_upload`, which is the right kind of file with no rows in
+  // it - a client fixes those three differently.
+  'invalid_upload',
   'invalid_rows',
   'empty_upload',
   'idempotency_key_required',

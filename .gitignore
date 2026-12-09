@@ -57,3 +57,6 @@ LEARNING/
 .claude/agents/bugFixAgent.md
 .claude/agents/jira-spec-implementer.md
 .claude/agents/component-builder-validator.md
+
+# Generated from the controllers at build time, not hand-maintained.
+apps/api/openapi.json

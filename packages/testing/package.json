@@ -1,0 +1,18 @@
+{
+  "name": "@conveyor/testing",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Throwaway containers for the integration suites - imported by tests only, never shipped",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@testcontainers/postgresql": "^12.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.2"
+  }
+}

@@ -2,7 +2,7 @@ import { Prisma } from '../src/generated/prisma/client';
 import {
   isDockerAvailable,
   refuseOrWarnAboutMissingDocker,
-  startPostgres,
+  startDatabase,
 } from './postgres-harness';
 import type { Harness } from './postgres-harness';
 
@@ -23,7 +23,7 @@ import type { Harness } from './postgres-harness';
 
 const dockerUp = isDockerAvailable();
 if (!dockerUp) {
-  refuseOrWarnAboutMissingDocker();
+  refuseOrWarnAboutMissingDocker('constraint integration suite');
 }
 const describeWithPostgres = dockerUp ? describe : describe.skip;
 
@@ -34,7 +34,7 @@ describeWithPostgres('storage-level uniqueness', () => {
   let harness: Harness;
 
   beforeAll(async () => {
-    harness = await startPostgres();
+    harness = await startDatabase();
     // Pulling the image and starting a container dominates this; the queries
     // themselves are milliseconds.
   }, 180_000);
