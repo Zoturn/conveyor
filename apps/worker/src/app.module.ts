@@ -4,6 +4,7 @@ import { parseEnv } from '@conveyor/contracts';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
+import { EnrichmentModule } from './enrichment/enrichment.module';
 
 @Module({
   imports: [
@@ -34,6 +35,9 @@ import { PrismaModule } from './prisma/prisma.module';
     // Connects during startup and disconnects on shutdown, so a bad
     // connection is a boot failure and a SIGTERM releases the pool.
     PrismaModule,
+
+    // What this process exists for: consuming the enrichment queue.
+    EnrichmentModule,
   ],
   controllers: [AppController],
   providers: [AppService],

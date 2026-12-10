@@ -132,12 +132,74 @@ executed.
 
 ## 5. Fan-out, retry and shutdown — implements `job-fanout`
 
-- [ ] 5.1 Configure `@nestjs/bullmq` with the `enrichment` queue and enqueue one job per record after the batch transaction commits, using the deterministic job id. Verify: integration tests asserting job count equals record count, and that a second fan-out of the same batch enqueues nothing new.
-- [ ] 5.2 Add fan-out recovery for a batch that committed but was not fully enqueued. Verify: a test that kills enqueueing midway and asserts a re-run queues only the missing jobs.
-- [ ] 5.3 Configure bounded attempts with exponential backoff and persist the attempt count. Verify: tests for a retriable failure succeeding on the second attempt, each delay exceeding the previous, and a non-retriable failure never retried.
-- [ ] 5.4 Route exhausted jobs to the dead-letter queue carrying payload, attempt count and last error, and mark their records failed. Verify: tests asserting a dead-lettered job is present with its error, and that one poisoned record still lets its batch reach a terminal state.
-- [ ] 5.5 Add the admission gate that rejects uploads with `429` and `Retry-After` above the configured queue depth. Verify: tests for rejection above the threshold and automatic resumption once depth falls below it.
+- [x] 5.1 Configure `@nestjs/bullmq` with the `enrichment` queue and enqueue one job per record after the batch transaction commits, using the deterministic job id. Verify: integration tests asserting job count equals record count, and that a second fan-out of the same batch enqueues nothing new.
+- [x] 5.2 Add fan-out recovery for a batch that committed but was not fully enqueued. Verify: a test that kills enqueueing midway and asserts a re-run queues only the missing jobs.
+- [x] 5.3 Configure bounded attempts with exponential backoff and persist the attempt count. Verify: tests for a retriable failure succeeding on the second attempt, each delay exceeding the previous, and a non-retriable failure never retried.
+- [x] 5.4 Route exhausted jobs to the dead-letter queue carrying payload, attempt count and last error, and mark their records failed. Verify: tests asserting a dead-lettered job is present with its error, and that one poisoned record still lets its batch reach a terminal state.
+- [x] 5.5 Add the admission gate that rejects uploads with `429` and `Retry-After` above the configured queue depth. Verify: tests for rejection above the threshold and automatic resumption once depth falls below it.
 - [ ] 5.6 Implement graceful shutdown in both apps: stop claiming or accepting, drain within a grace period, release what cannot finish. Verify: tests asserting an in-flight job completes after `SIGTERM`, an undrainable job becomes claimable again, and the API fails readiness while draining.
+
+Verified: 10 e2e tests in `apps/api` covering fan-out, recovery and the admission gate, and 5
+integration tests in `apps/worker` covering retry, classification and dead-lettering - all against a
+real Postgres and a real Redis. 5.6 is **not** done and stays unticked.
+
+Four things this group had to change or discover, none of them visible from the task list:
+
+- **The deterministic job id could not keep its separator.** `enrichmentJobId` joined
+  `<batchId>:<position>`, and BullMQ rejects a custom job id containing a colon - it delimits its own
+  Redis keys with it. There is a loophole for ids that split into exactly three parts, but BullMQ's
+  source marks it for removal at the next breaking change. The separator is now `_`, which keeps the
+  injectivity argument (a UUID is only hex digits and hyphens) and is pinned by a test asserting the
+  properties BullMQ needs rather than only the ones the maths needs. This changed
+  `packages/contracts`, which group 3 had already committed.
+- **BullMQ 6 no longer brings a Redis client.** `ioredis`, `redis` and `pg` are all optional peers,
+  and `redis-connection.js` does `require('ioredis')` - so with none installed nothing connects.
+  `ioredis` is now a direct dependency of both apps.
+- **The worker has to register the queue it only consumes.** @nestjs/bullmq resolves a processor's
+  worker options through the queue's provider token, so a `@Processor` for an unregistered queue is
+  discovered and then silently skipped. The symptom is "Worker has not yet been initialized" raised
+  from the host's own getter, which points at the lifecycle hook rather than at the missing
+  registration. Concurrency is also set in `onApplicationBootstrap` rather than `onModuleInit`,
+  because the underlying worker does not exist until the library's own `onModuleInit` has run.
+- **Failure classification cannot use `instanceof`.** The same source file loaded twice - through a
+  reset module registry in a test, or through two copies of a package resolved under different peers
+  - produces two class objects, and `instanceof` is false across them. The classification degraded
+  to the "retriable" fallback, which is plausible enough that two tests passed for the wrong reason.
+  It is now a structural guard that checks the name and shape as well as the identity, which is how
+  BullMQ identifies its own `UnrecoverableError`, for the same reason.
+
+Deviations from the design, each deliberate:
+
+- **The dead-letter queue is BullMQ's failed set, not a second queue.** The design chose this
+  explicitly - "a failed set to use as a dead-letter queue" - because a failed job already retains
+  its payload, its attempt count and its last error, which is the whole of what a dead-letter record
+  has to carry. `removeOnFail` is therefore false while completed jobs are trimmed to a window.
+- **A `RecordWork` port stands between the processor and the provider.** Tasks 5.3 and 5.4 need a job
+  that can be made to fail, and the provider plus its fake are task 6.1. The processor owns the
+  queue's half - which attempt this is, whether a failure earns another, when a record is finally
+  failed - and the port owns the record's half. It is bound to a placeholder that does nothing and
+  says so, rather than to a fake that would write plausible-looking enrichment data. The real
+  implementation is one line in `EnrichmentModule` when 6.1 lands. Note the overlap this creates:
+  "advance the record's status" appears in 6.2's description and is already done here, because
+  5.3's scenario ("the record ends in the enriched state and reports two attempts") requires it.
+- **Fan-out reads its records back from the database** rather than taking them from the caller, so
+  one code path serves both the first run and the recovery a crash makes necessary. It also runs for
+  a duplicate submission, which makes a client's own retry the trigger that finishes an interrupted
+  fan-out.
+- **Replay safety needs both layers, not just the deterministic id.** A completed job is trimmed, so
+  its id becomes free again and the id alone would let a replayed fan-out re-enqueue finished work -
+  and every re-enqueued job is another paid provider call. Only records still `pending` are
+  enqueued; a test covers exactly this.
+- **The admission gate reads the queue uncached**, as the design's risk note says to until there is a
+  measurement to justify otherwise. It is global and takes no account of the size of the upload being
+  offered.
+
+Found but not fixed, because it is outside this group: `UploadedRecord`'s inferred type declares
+`name` and `companyDomain` as required keys holding `string | undefined`, rather than as optional
+keys. It is an artefact of the explicit `z.ZodType<...>` annotation on `optionalText` in
+`packages/contracts/src/record.ts`; zod treats them as optional at runtime, so only the compiler
+disagrees, and the cost is that constructing a record in TypeScript needs `name: undefined` spelled
+out. Worth a follow-up, not worth widening this change.
 
 ## 6. Enrichment — implements `record-enrichment`
 

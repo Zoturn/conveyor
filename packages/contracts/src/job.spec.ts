@@ -46,7 +46,18 @@ describe('enrichmentJobId', () => {
     const b = enrichmentJobId('0199a1b0-0000-7000-8000-00000000001', 10);
 
     expect(a).not.toBe(b);
-    expect(a.endsWith(':0')).toBe(true);
+    expect(a.endsWith('_0')).toBe(true);
+  });
+
+  it('produces an id BullMQ will accept as a custom job id', () => {
+    // Not a style rule - an external constraint, and the reason the separator
+    // is an underscore. BullMQ rejects a `jobId` containing a colon outright,
+    // and rejects one that parses as an integer. Either would stop fan-out
+    // dead, so both are pinned here where a change to the separator is made.
+    const id = enrichmentJobId(batchId, 417);
+
+    expect(id).not.toContain(':');
+    expect(String(Number.parseInt(id, 10))).not.toBe(id);
   });
 });
 

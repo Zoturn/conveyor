@@ -13,7 +13,8 @@ import {
   BatchIntakeService,
   IDEMPOTENCY_HEADER,
 } from './batch-intake.service';
-import { idempotencyKeyRequired } from './intake-errors';
+import { idempotencyKeyRequired, queueAtCapacity } from './intake-errors';
+import { AdmissionGate } from './admission-gate.service';
 import { readUpload } from './upload-stream';
 import { ApiBatchUpload } from './batches.openapi';
 
@@ -21,6 +22,7 @@ import { ApiBatchUpload } from './batches.openapi';
 export class BatchesController {
   constructor(
     private readonly intake: BatchIntakeService,
+    private readonly gate: AdmissionGate,
     private readonly config: ConfigService<Env, true>,
   ) {}
 
@@ -33,9 +35,11 @@ export class BatchesController {
    * anything. A client retrying a timed-out request cannot tell whether its
    * first attempt landed, and the status code is the answer.
    *
-   * The key is checked before the body is touched. Reading ten megabytes only
-   * to refuse the request for a missing header wastes the client's upload and
-   * this process's time.
+   * The key and the queue's depth are both checked before the body is touched.
+   * Reading ten megabytes only to refuse the request wastes the client's upload
+   * and this process's time - and for the depth check that is the entire point:
+   * a service shedding load should spend as little as possible on the requests
+   * it sheds.
    */
   @Post()
   @ApiBatchUpload()
@@ -47,6 +51,17 @@ export class BatchesController {
     const key = idempotencyKey?.trim();
     if (key === undefined || key === '') {
       throw idempotencyKeyRequired(IDEMPOTENCY_HEADER);
+    }
+
+    const retryAfter = await this.gate.retryAfterIfFull();
+    if (retryAfter !== undefined) {
+      // The body was never read, and an unread body keeps the socket open -
+      // the same mechanism that stalls shutdown when an upload is abandoned
+      // mid-stream. Draining it is what lets this connection finish.
+      request.resume();
+      response.setHeader('Retry-After', String(retryAfter));
+
+      throw queueAtCapacity(retryAfter);
     }
 
     const file = await readUpload({

@@ -3,8 +3,8 @@ import {
   isDockerAvailable,
   refuseOrWarnAboutMissingDocker,
 } from '@conveyor/testing';
-import type { StartedPostgres } from '@conveyor/testing';
-import { startApi, startDatabase } from './api-harness';
+import type { StartedPostgres, StartedRedis } from '@conveyor/testing';
+import { startApi, startDatabase, startQueue } from './api-harness';
 import type { StartedApi } from './api-harness';
 
 /**
@@ -25,16 +25,18 @@ const describeWithPostgres = dockerUp ? describe : describe.skip;
 
 describeWithPostgres('the application', () => {
   let postgres: StartedPostgres;
+  let redis: StartedRedis;
   let api: StartedApi;
 
   beforeAll(async () => {
-    postgres = await startDatabase();
-    api = await startApi(postgres);
+    [postgres, redis] = await Promise.all([startDatabase(), startQueue()]);
+    api = await startApi({ postgres, redis });
   }, 240_000);
 
   afterAll(async () => {
     await api?.stop();
     await postgres?.stop();
+    await redis?.stop();
   }, 60_000);
 
   it('serves its root route', async () => {

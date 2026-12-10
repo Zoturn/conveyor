@@ -1,15 +1,43 @@
 import * as path from 'node:path';
-import { startPostgres } from '@conveyor/testing';
-import type { StartedPostgres } from '@conveyor/testing';
+import { startPostgres, startRedis } from '@conveyor/testing';
+import type { StartedPostgres, StartedRedis } from '@conveyor/testing';
 import { Database } from '@conveyor/db';
 import type { INestApplication } from '@nestjs/common';
+import type { BatchFanOut } from '../src/batches/batch-fanout.service';
 
 /** Where the migrations live, so `migrate deploy` runs this repo's own SQL. */
 const DB_PACKAGE = path.resolve(__dirname, '..', '..', '..', 'packages', 'db');
 
 export interface StartedApi {
   app: INestApplication;
+
+  /**
+   * The running application's own fan-out service.
+   *
+   * Handed back rather than fetched by the test, because `app.get()` takes the
+   * class object as its token and this file loads the application through a
+   * reset module registry. A `BatchFanOut` imported at the top of a spec would
+   * be a different class object from the one the container registered, and the
+   * lookup would fail for a reason that reads like a missing provider. The
+   * value is resolved here, inside the same registry. Same trap as `AppModule`
+   * and `Test` below.
+   */
+  fanOut: BatchFanOut;
+
   stop: () => Promise<void>;
+}
+
+/**
+ * The real dependencies the application needs to boot.
+ *
+ * Both are passed in rather than started here, because a container takes tens
+ * of seconds and a suite that boots three applications wants one of each, not
+ * three. Named rather than positional: `startApi(postgres, redis, env)` invites
+ * exactly the mix-up that costs an afternoon.
+ */
+export interface ApiDependencies {
+  postgres: StartedPostgres;
+  redis: StartedRedis;
 }
 
 /**
@@ -19,6 +47,14 @@ export interface StartedApi {
 export async function startDatabase(): Promise<StartedPostgres> {
   return await startPostgres({ migrationsFrom: DB_PACKAGE });
 }
+
+/**
+ * A throwaway Redis for the queue. Renamed on the way through, because what a
+ * suite needs is "a queue"; that it is Redis underneath is this package's
+ * business. `startDatabase` is a real function because it also applies the
+ * migrations - this one would add nothing.
+ */
+export { startRedis as startQueue };
 
 /** A client of our own for reading back what the endpoint stored. */
 export async function connect(postgres: StartedPostgres): Promise<Database> {
@@ -52,13 +88,11 @@ export async function truncate(prisma: Database): Promise<void> {
  * post-reset module graph has never heard of.
  */
 export async function startApi(
-  postgres: StartedPostgres,
+  deps: ApiDependencies,
   env: Record<string, string> = {},
 ): Promise<StartedApi> {
-  process.env['DATABASE_URL'] = postgres.connectionString;
-  // Nothing in this group talks to Redis; the schema only insists it is a
-  // redis:// URL, and task 5.1 is what makes it real.
-  process.env['REDIS_URL'] = 'redis://127.0.0.1:6379';
+  process.env['DATABASE_URL'] = deps.postgres.connectionString;
+  process.env['REDIS_URL'] = deps.redis.url;
   for (const [key, value] of Object.entries(env)) {
     process.env[key] = value;
   }
@@ -68,6 +102,8 @@ export async function startApi(
   const { AppModule } = require('../src/app.module') as typeof import('../src/app.module');
   const { configureApp } = require('../src/configure-app') as typeof import('../src/configure-app');
   const { Test } = require('@nestjs/testing') as typeof import('@nestjs/testing');
+  const { BatchFanOut } =
+    require('../src/batches/batch-fanout.service') as typeof import('../src/batches/batch-fanout.service');
   /* eslint-enable @typescript-eslint/no-require-imports */
 
   const moduleRef = await Test.createTestingModule({
@@ -79,6 +115,7 @@ export async function startApi(
 
   return {
     app,
+    fanOut: app.get(BatchFanOut),
     stop: async (): Promise<void> => {
       await app.close();
       for (const key of Object.keys(env)) {
@@ -86,4 +123,15 @@ export async function startApi(
       }
     },
   };
+}
+
+/**
+ * A CSV body with the header every suite here uses.
+ *
+ * Shared because two spec files had written the same header string, and a
+ * header that drifts between them would make one of them test a column set the
+ * endpoint no longer accepts.
+ */
+export function csv(rows: readonly string[]): string {
+  return ['email,name,companyDomain', ...rows].join('\n');
 }

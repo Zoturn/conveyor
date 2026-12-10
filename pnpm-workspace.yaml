@@ -22,12 +22,17 @@ packages:
 #   @scarf/scarf - arrives under @nestjs/swagger and its install script reports
 #     installation analytics to a third party. Nothing in this repo needs it to
 #     run, and an install should not phone home.
+#   msgpackr-extract - a native accelerator for msgpackr, which BullMQ uses to
+#     serialize job data. Pure JavaScript is the documented fallback and the
+#     jobs here are small objects, so the compiler run buys nothing measurable.
+#     Revisit if job serialization ever shows up in a profile.
 allowBuilds:
   '@parcel/watcher': true
   '@prisma/engines': true
   '@scarf/scarf': false
   cpu-features: false
   esbuild: true
+  msgpackr-extract: false
   prisma: true
   protobufjs: false
   ssh2: false

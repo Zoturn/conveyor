@@ -13,14 +13,25 @@ import { uploadedRecordSchema } from './record';
  */
 
 /**
- * The separator, and why the id is unambiguous.
+ * The separator: why there is one, and why it is this character.
  *
- * `<batchId>:<position>` is injective only because a UUID cannot contain a
- * colon. Concatenating without one would not be: batch `…a1` at position `10`
- * and batch `…a11` at position `0` would both read `…a110`, and two different
- * records would share a job. The test suite pins this.
+ * There is one because concatenating would not be injective. Batch `…a1` at
+ * position `10` and batch `…a11` at position `0` would both read `…a110`, so
+ * two different records would share a job and one of them would silently never
+ * run. A character a UUID cannot contain rules that out, and a UUID is only
+ * hex digits and hyphens.
+ *
+ * It is an underscore rather than the more natural colon because BullMQ
+ * refuses one: `jobId` containing `:` throws "Custom Id cannot contain :",
+ * since the colon is what delimits its own Redis keys. There is a loophole for
+ * ids that split into exactly three parts, but BullMQ's source marks it for
+ * removal in its next breaking change, so it is not something to build on.
+ * Verified against a real Redis rather than assumed.
+ *
+ * BullMQ also refuses an id that parses as an integer. This one never can:
+ * it always carries hyphens and an underscore.
  */
-const JOB_ID_SEPARATOR = ':';
+const JOB_ID_SEPARATOR = '_';
 
 /** A record's zero-based line in the file it was uploaded in. */
 export const recordPositionSchema = z

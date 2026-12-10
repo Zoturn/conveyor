@@ -12,6 +12,7 @@
     "@testcontainers/postgresql": "^12.2.2"
   },
   "devDependencies": {
+    "@testcontainers/redis": "^12.2.2",
     "@types/node": "^24.0.0",
     "typescript": "^6.0.2"
   }

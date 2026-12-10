@@ -14,6 +14,10 @@ const config: Config = {
   moduleFileExtensions: ['js', 'json', 'ts'],
   rootDir: '.',
   testRegex: '.*\\.spec\\.ts$',
+  // The integration suites end in `.integration.spec.ts`, which that regex
+  // matches - and they need Docker, which a unit run must not. They have
+  // their own config; this keeps them out of this one.
+  testPathIgnorePatterns: ['/node_modules/', '[.]integration[.]spec[.]ts$'],
   transform: {
     '^.+\\.(t|j)s$': 'ts-jest',
   },

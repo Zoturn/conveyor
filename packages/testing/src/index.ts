@@ -8,3 +8,6 @@
 export { isDockerAvailable, refuseOrWarnAboutMissingDocker } from './docker';
 export { startPostgres } from './postgres';
 export type { StartedPostgres, StartPostgresOptions } from './postgres';
+
+export { startRedis } from './redis';
+export type { StartedRedis } from './redis';

@@ -39,6 +39,12 @@ export {
 export type { EnrichmentJob } from './job';
 
 export {
+  ENRICHMENT_JOB_NAME,
+  ENRICHMENT_QUEUE,
+  QUEUE_PREFIX,
+} from './queue';
+
+export {
   batchAcceptedResponseSchema,
   batchRecordCountsSchema,
   batchStatusResponseSchema,

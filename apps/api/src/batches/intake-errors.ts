@@ -81,6 +81,15 @@ export const tooManyRecords = (limit: number): IntakeException =>
 export const describeCause = (error: unknown): string =>
   error instanceof Error ? error.message : 'unknown error';
 
+export const queueAtCapacity = (retryAfterSeconds: number): IntakeException =>
+  refuse(
+    HttpStatus.TOO_MANY_REQUESTS,
+    'queue_at_capacity',
+    'The enrichment queue is above its depth limit, so this upload was not ' +
+      `accepted. Retry after ${String(retryAfterSeconds)} seconds; nothing was ` +
+      'stored, so resending the same file with the same key is safe.',
+  );
+
 export const emptyUpload = (): IntakeException =>
   refuse(
     HttpStatus.UNPROCESSABLE_ENTITY,

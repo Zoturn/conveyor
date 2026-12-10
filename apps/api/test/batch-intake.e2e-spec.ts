@@ -3,9 +3,16 @@ import {
   isDockerAvailable,
   refuseOrWarnAboutMissingDocker,
 } from '@conveyor/testing';
-import type { StartedPostgres } from '@conveyor/testing';
+import type { StartedPostgres, StartedRedis } from '@conveyor/testing';
 import type { Database } from '@conveyor/db';
-import { connect, startApi, startDatabase, truncate } from './api-harness';
+import {
+  connect,
+  csv,
+  startApi,
+  startDatabase,
+  startQueue,
+  truncate,
+} from './api-harness';
 import type { StartedApi } from './api-harness';
 
 const dockerUp = isDockerAvailable();
@@ -13,9 +20,6 @@ if (!dockerUp) {
   refuseOrWarnAboutMissingDocker('batch intake e2e suite');
 }
 const describeWithPostgres = dockerUp ? describe : describe.skip;
-
-const csv = (rows: readonly string[]): string =>
-  ['email,name,companyDomain', ...rows].join('\n');
 
 const upload = (
   api: StartedApi,
@@ -35,19 +39,21 @@ const upload = (
 
 describeWithPostgres('POST /v1/batches', () => {
   let postgres: StartedPostgres;
+  let redis: StartedRedis;
   let prisma: Database;
   let api: StartedApi;
 
   beforeAll(async () => {
-    postgres = await startDatabase();
+    [postgres, redis] = await Promise.all([startDatabase(), startQueue()]);
     prisma = await connect(postgres);
-    api = await startApi(postgres);
+    api = await startApi({ postgres, redis });
   }, 240_000);
 
   afterAll(async () => {
     await api?.stop();
     await prisma?.$disconnect();
     await postgres?.stop();
+    await redis?.stop();
   }, 60_000);
 
   afterEach(async () => {
@@ -327,7 +333,7 @@ describeWithPostgres('POST /v1/batches', () => {
     let limited: StartedApi;
 
     beforeAll(async () => {
-      limited = await startApi(postgres, {
+      limited = await startApi({ postgres, redis }, {
         UPLOAD_MAX_BYTES: '512',
         UPLOAD_MAX_RECORDS: '5',
         UPLOAD_MAX_ROW_ERRORS: '3',
@@ -395,7 +401,7 @@ describeWithPostgres('POST /v1/batches', () => {
     let streaming: StartedApi;
 
     beforeAll(async () => {
-      streaming = await startApi(postgres, { UPLOAD_MAX_RECORDS: '5' });
+      streaming = await startApi({ postgres, redis }, { UPLOAD_MAX_RECORDS: '5' });
     }, 120_000);
 
     afterAll(async () => {

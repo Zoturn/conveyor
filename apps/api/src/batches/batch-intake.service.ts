@@ -4,6 +4,7 @@ import { Prisma } from '@conveyor/db';
 import type { Batch } from '@conveyor/db';
 import type { Env, UploadedRecord } from '@conveyor/contracts';
 import { PrismaService } from '../prisma/prisma.service';
+import { BatchFanOut } from './batch-fanout.service';
 import {
   emptyUpload,
   idempotencyKeyConflict,
@@ -38,6 +39,7 @@ export class BatchIntakeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<Env, true>,
+    private readonly fanOut: BatchFanOut,
   ) {}
 
   /**
@@ -45,10 +47,16 @@ export class BatchIntakeService {
    *
    * The order matters and is the whole design: validate everything before
    * writing anything, then write the batch and all of its records in one
-   * transaction. Nothing is enqueued here - fan-out happens after the
-   * transaction commits, which is task 5.1 - so a crash between the two leaves
-   * a batch whose records are all `pending`, which is recoverable, rather than
-   * jobs pointing at records that do not exist, which is not.
+   * transaction, and only then enqueue. A crash between the commit and the
+   * enqueue leaves a batch whose records are all `pending`, which fan-out can
+   * finish later; enqueueing first would risk jobs pointing at records that do
+   * not exist, which nothing can repair.
+   *
+   * Fan-out is awaited rather than left to run on its own, so a `202` means
+   * the work is both persisted and queued. It also runs for a duplicate
+   * submission, which is not redundant: it makes the client's own retry the
+   * trigger that finishes an interrupted fan-out, and it costs one indexed
+   * query returning no rows when there is nothing left to do.
    */
   async accept(
     idempotencyKey: string,
@@ -78,7 +86,10 @@ export class BatchIntakeService {
       throw emptyUpload();
     }
 
-    return await this.persist(idempotencyKey, payloadHash, records);
+    const result = await this.persist(idempotencyKey, payloadHash, records);
+    await this.fanOut.fanOut(result.batch.id);
+
+    return result;
   }
 
   /**

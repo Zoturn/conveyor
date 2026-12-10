@@ -99,4 +99,17 @@ export const ApiBatchUpload = (): MethodDecorator =>
         'the record schema. The row list is capped; `invalidRowCount` is the total.',
       schema: openApiSchema(invalidRowsResponseSchema),
     }),
+    ApiResponse({
+      status: 429,
+      headers: {
+        'Retry-After': {
+          description: 'Seconds to wait before retrying.',
+          schema: { type: 'integer' },
+        },
+      },
+      ...error(
+        'The enrichment queue is above its depth limit. Nothing was stored, ' +
+          'so the same file may be resent with the same key.',
+      ),
+    }),
   );
