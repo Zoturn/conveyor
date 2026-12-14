@@ -118,3 +118,18 @@ export const invalidRows = (
     invalidRowCount,
     invalidRows: [...rows],
   });
+
+/**
+ * Refuse an upload because this instance is shutting down.
+ *
+ * 503 and not 429: the queue is fine, this process is not. `Retry-After: 0`
+ * says the condition is not about load and the client should simply try again
+ * - by then the orchestrator will have routed it to an instance that is not
+ * draining.
+ */
+export const serviceDraining = (): IntakeException =>
+  refuse(
+    HttpStatus.SERVICE_UNAVAILABLE,
+    'shutting_down',
+    'This instance is shutting down. Retry the request.',
+  );

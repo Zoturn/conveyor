@@ -1,4 +1,4 @@
-import { Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError } from 'bullmq';
@@ -19,9 +19,20 @@ import { isEnrichmentFailure, RecordWork } from './record-work';
 @Processor(ENRICHMENT_QUEUE)
 export class EnrichmentProcessor
   extends WorkerHost
-  implements OnApplicationBootstrap
+  implements OnApplicationBootstrap, OnModuleDestroy
 {
   private readonly log = new Logger(EnrichmentProcessor.name);
+
+  /**
+   * How many jobs are in `process` right now.
+   *
+   * Counted here rather than asked of BullMQ because the only method that
+   * answers it - `whenCurrentJobsFinished` - is private, and the queue-level
+   * active count includes jobs held by other workers. A number this process
+   * owns is also the one a shutdown can trust: it cannot disagree with Redis
+   * about what *this* worker is holding.
+   */
+  private inFlight = 0;
 
   constructor(
     private readonly work: RecordWork,
@@ -49,7 +60,73 @@ export class EnrichmentProcessor
     });
   }
 
+  /**
+   * Drain on the way out: stop claiming, finish what is held, release the rest.
+   *
+   * The three steps are in this order for a reason:
+   *
+   * 1. `pause(true)` stops the fetch loop at once, so no further job is
+   *    claimed. The `true` is "do not wait for active jobs" - waiting is step
+   *    2's job, and doing it here would be an unbounded wait with no timer on
+   *    it.
+   * 2. Wait for the jobs already held, but only up to the grace period. The
+   *    orchestrator kills the pod when *its* grace period runs out, so a drain
+   *    that waits longer than ours is a drain that gets killed mid-write.
+   * 3. Close. `close(false)` on a drained worker returns immediately;
+   *    `close(true)` abandons whatever is left.
+   *
+   * The force flag has to be decided before `close` is called rather than
+   * escalated afterwards, because BullMQ's `close` begins with
+   * `if (this.closing) return this.closing` - a second call returns the first
+   * call's promise and silently ignores its own argument. Calling `close()` and
+   * then `close(true)` on timeout would wait for ever on the first promise.
+   *
+   * An abandoned job is not lost. Its lock stops being renewed, so it expires
+   * within `lockDuration`, and the next worker's stalled-job check moves it
+   * back to the wait list. That is why the record is written before the work
+   * and why enrichment has to be idempotent: a job interrupted this way runs
+   * again somewhere else.
+   */
+  async onModuleDestroy(): Promise<void> {
+    const grace = this.config.get('SHUTDOWN_GRACE_MS', { infer: true });
+
+    await this.worker.pause(true);
+
+    const drained = await this.drained(grace);
+    if (!drained) {
+      this.log.warn(
+        `${String(this.inFlight)} job(s) did not finish within the ${String(grace)}ms` +
+          ' grace period; releasing them for another worker',
+      );
+    }
+
+    await this.worker.close(!drained);
+  }
+
+  /** Poll until nothing is in flight, or the grace period runs out. */
+  private async drained(graceMs: number): Promise<boolean> {
+    const deadline = Date.now() + graceMs;
+
+    while (this.inFlight > 0) {
+      if (Date.now() >= deadline) {
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    return true;
+  }
+
   async process(job: Job<EnrichmentJob>): Promise<void> {
+    this.inFlight += 1;
+    try {
+      await this.runOne(job);
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
+
+  private async runOne(job: Job<EnrichmentJob>): Promise<void> {
     // Validated on receipt, because this is a process boundary. The payload
     // was written by the API against the same schema, but "was" is doing a lot
     // of work in that sentence: a job may have been enqueued by an older

@@ -13,8 +13,13 @@ import {
   BatchIntakeService,
   IDEMPOTENCY_HEADER,
 } from './batch-intake.service';
-import { idempotencyKeyRequired, queueAtCapacity } from './intake-errors';
+import {
+  idempotencyKeyRequired,
+  queueAtCapacity,
+  serviceDraining,
+} from './intake-errors';
 import { AdmissionGate } from './admission-gate.service';
+import { ShutdownState } from '../health/shutdown-state.service';
 import { readUpload } from './upload-stream';
 import { ApiBatchUpload } from './batches.openapi';
 
@@ -23,6 +28,7 @@ export class BatchesController {
   constructor(
     private readonly intake: BatchIntakeService,
     private readonly gate: AdmissionGate,
+    private readonly shutdown: ShutdownState,
     private readonly config: ConfigService<Env, true>,
   ) {}
 
@@ -51,6 +57,18 @@ export class BatchesController {
     const key = idempotencyKey?.trim();
     if (key === undefined || key === '') {
       throw idempotencyKeyRequired(IDEMPOTENCY_HEADER);
+    }
+
+    // Checked before the queue's depth, and before the body, because a
+    // draining process should spend nothing at all on work it will not do.
+    // Failing readiness tells the orchestrator to stop routing here, but that
+    // takes a moment to take effect and anything already in flight towards this
+    // process still arrives - so the refusal has to exist as well as the
+    // readiness signal.
+    if (this.shutdown.draining) {
+      request.resume();
+
+      throw serviceDraining();
     }
 
     const retryAfter = await this.gate.retryAfterIfFull();

@@ -4,6 +4,7 @@ import { parseEnv } from '@conveyor/contracts';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { BatchesModule } from './batches/batches.module';
+import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -35,6 +36,9 @@ import { PrismaModule } from './prisma/prisma.module';
     // Connects during startup and disconnects on shutdown, so a bad
     // connection is a boot failure and a SIGTERM releases the pool.
     PrismaModule,
+
+    // Readiness, and the flag that says this process is draining.
+    HealthModule,
 
     // The HTTP surface. Nothing else imports it: a controller is reached
     // through routing, not through injection.

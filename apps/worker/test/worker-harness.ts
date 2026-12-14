@@ -1,4 +1,10 @@
 import * as path from 'node:path';
+import type { Queue } from 'bullmq';
+import {
+  ENRICHMENT_JOB_NAME,
+  enrichmentJobId,
+} from '@conveyor/contracts';
+import type { EnrichmentJob } from '@conveyor/contracts';
 import { startPostgres, startRedis } from '@conveyor/testing';
 import type { StartedPostgres, StartedRedis } from '@conveyor/testing';
 import { Database } from '@conveyor/db';
@@ -108,7 +114,7 @@ export async function startWorker(
  */
 export async function until(
   what: string,
-  predicate: () => Promise<boolean>,
+  predicate: () => boolean | Promise<boolean>,
   timeoutMs = 15_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -124,4 +130,77 @@ export async function until(
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+}
+
+/** A batch and its records, as the intake endpoint would have left them. */
+export async function seedBatch(
+  prisma: Database,
+  key: string,
+  count: number,
+): Promise<{ batchId: string; recordIds: string[] }> {
+  const batch = await prisma.batch.create({
+    data: {
+      idempotencyKey: key,
+      payloadHash: 'b'.repeat(64),
+      totalRecords: count,
+      records: {
+        create: Array.from({ length: count }, (_, position) => ({
+          position,
+          payload: { email: recordEmail(position) },
+        })),
+      },
+    },
+    include: { records: { orderBy: { position: 'asc' } } },
+  });
+
+  return {
+    batchId: batch.id,
+    recordIds: batch.records.map((record) => record.id),
+  };
+}
+
+/** The address a seeded record carries, so a job's payload can match its row. */
+export function recordEmail(position: number): string {
+  return `row${String(position)}@example.test`;
+}
+
+/**
+ * Add the job the API would have added for one seeded record.
+ *
+ * The retry policy is per-job here rather than taken from the queue's defaults,
+ * because that is exactly what these suites vary: a test about exhausting
+ * attempts and a test about draining want different numbers.
+ */
+export async function enqueueRecord(
+  queue: Queue<EnrichmentJob>,
+  batchId: string,
+  recordId: string,
+  position: number,
+  opts: { attempts?: number; backoffMs?: number } = {},
+): Promise<void> {
+  await queue.add(
+    ENRICHMENT_JOB_NAME,
+    {
+      batchId,
+      batchRecordId: recordId,
+      position,
+      // `name` and `companyDomain` are spelled out as undefined because
+      // `UploadedRecord`'s inferred type declares both keys as required with a
+      // possibly-undefined value rather than as optional keys - an artefact of
+      // the explicit `z.ZodType` annotation on `optionalText` in the contract.
+      // Zod treats them as optional, so a payload without the keys parses; only
+      // the compiler disagrees, and JSON drops undefined on the way into Redis.
+      record: {
+        email: recordEmail(position),
+        name: undefined,
+        companyDomain: undefined,
+      },
+    },
+    {
+      jobId: enrichmentJobId(batchId, position),
+      attempts: opts.attempts ?? 3,
+      backoff: { type: 'exponential', delay: opts.backoffMs ?? 200 },
+      removeOnFail: false,
+    },
+  );
 }

@@ -137,11 +137,11 @@ executed.
 - [x] 5.3 Configure bounded attempts with exponential backoff and persist the attempt count. Verify: tests for a retriable failure succeeding on the second attempt, each delay exceeding the previous, and a non-retriable failure never retried.
 - [x] 5.4 Route exhausted jobs to the dead-letter queue carrying payload, attempt count and last error, and mark their records failed. Verify: tests asserting a dead-lettered job is present with its error, and that one poisoned record still lets its batch reach a terminal state.
 - [x] 5.5 Add the admission gate that rejects uploads with `429` and `Retry-After` above the configured queue depth. Verify: tests for rejection above the threshold and automatic resumption once depth falls below it.
-- [ ] 5.6 Implement graceful shutdown in both apps: stop claiming or accepting, drain within a grace period, release what cannot finish. Verify: tests asserting an in-flight job completes after `SIGTERM`, an undrainable job becomes claimable again, and the API fails readiness while draining.
+- [x] 5.6 Implement graceful shutdown in both apps: stop claiming or accepting, drain within a grace period, release what cannot finish. Verify: tests asserting an in-flight job completes after `SIGTERM`, an undrainable job becomes claimable again, and the API fails readiness while draining.
 
-Verified: 10 e2e tests in `apps/api` covering fan-out, recovery and the admission gate, and 5
-integration tests in `apps/worker` covering retry, classification and dead-lettering - all against a
-real Postgres and a real Redis. 5.6 is **not** done and stays unticked.
+Verified: 38 e2e tests in `apps/api` covering fan-out, recovery, the admission gate and readiness,
+and 8 integration tests in `apps/worker` covering retry, classification, dead-lettering and
+draining - all against a real Postgres and a real Redis.
 
 Four things this group had to change or discover, none of them visible from the task list:
 
@@ -193,6 +193,41 @@ Deviations from the design, each deliberate:
 - **The admission gate reads the queue uncached**, as the design's risk note says to until there is a
   measurement to justify otherwise. It is global and takes no account of the size of the upload being
   offered.
+
+Shutdown (5.6) added four more findings of the same kind:
+
+- **`close(force)` cannot be escalated.** BullMQ's `close` opens with
+  `if (this.closing) return this.closing`, so a second call returns the first call's promise and
+  ignores its own argument. "Call `close()`, and `close(true)` if it takes too long" therefore waits
+  for ever on the first promise. The force flag has to be decided before `close` is called at all,
+  which is why the drain is `pause(true)` -> wait on an owned counter -> `close(force)`.
+- **In-flight jobs are counted here, not asked of BullMQ.** `whenCurrentJobsFinished` is private, and
+  the queue-level active count includes jobs held by other workers. A counter incremented in
+  `process` is the number this process can actually trust about itself.
+- **A forced close does not release the job's lock.** `lockManager.close()` only stops renewal and
+  clears tracking; the lock key stays until its TTL expires. So an abandoned job is recovered by lock
+  expiry (`lockDuration`, 30s by default) plus the next worker's stalled-job check - on the order of
+  half a minute, not instantly. The handover test waits that out rather than configuring the lock
+  down to make a test quicker.
+- **A stalled recovery does not consume an attempt.** `moveStalledJobsToWait` increments a separate
+  stalled counter (`stc`) and leaves `attemptsMade` alone, so a record whose worker was rescheduled
+  is no closer to being dead-lettered. That is the behaviour you want and the opposite of what is
+  easy to assume - a test asserted two attempts, got one, and the assumption was the thing that was
+  wrong.
+
+Two more deviations, both forced by sequencing:
+
+- **The API got a minimal `GET /health/ready`.** 5.6's scenario requires the API to fail readiness
+  while draining, and there was no readiness endpoint to fail - that belongs to task 7.3, which adds
+  dependency probes with terminus. Rather than reorder the work, this change adds the draining flag
+  and an endpoint that reports only that one thing; 7.3 extends it with the Postgres and Redis checks
+  instead of inventing it. A draining instance also refuses uploads with `503 shutting_down`, because
+  failing readiness only stops *new* routing and anything already in flight still arrives.
+- **The readiness scenario is proven in two halves rather than one.** Timing a request into the
+  window between "close started" and "HTTP server closed" is a race, and a test that passes by
+  winning a race will eventually lose it. So one test asserts the endpoint reflects the flag, and a
+  separate one asserts Nest's shutdown sets it. Together they cover the scenario; neither does alone,
+  and the tests say so.
 
 Found but not fixed, because it is outside this group: `UploadedRecord`'s inferred type declares
 `name` and `companyDomain` as required keys holding `string | undefined`, rather than as optional

@@ -1,6 +1,5 @@
 import { Queue } from 'bullmq';
 import {
-  ENRICHMENT_JOB_NAME,
   ENRICHMENT_QUEUE,
   QUEUE_PREFIX,
   enrichmentJobId,
@@ -17,6 +16,8 @@ import {
   connect,
   startDatabase,
   startQueue,
+  enqueueRecord,
+  seedBatch,
   startWorker,
   truncate,
   until,
@@ -83,67 +84,10 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
   });
 
   /** A batch and its records, as the intake endpoint would have left them. */
-  const seedBatch = async (
-    key: string,
-    count: number,
-  ): Promise<{ batchId: string; recordIds: string[] }> => {
-    const batch = await prisma.batch.create({
-      data: {
-        idempotencyKey: key,
-        payloadHash: 'b'.repeat(64),
-        totalRecords: count,
-        records: {
-          create: Array.from({ length: count }, (_, position) => ({
-            position,
-            payload: { email: `row${String(position)}@example.test` },
-          })),
-        },
-      },
-      include: { records: { orderBy: { position: 'asc' } } },
-    });
 
-    return {
-      batchId: batch.id,
-      recordIds: batch.records.map((record) => record.id),
-    };
-  };
-
-  const enqueue = async (
-    batchId: string,
-    recordId: string,
-    position: number,
-    opts: { attempts: number; backoffMs: number },
-  ): Promise<void> => {
-    await queue.add(
-      ENRICHMENT_JOB_NAME,
-      {
-        batchId,
-        batchRecordId: recordId,
-        position,
-        // `name` and `companyDomain` are spelled out as undefined because
-        // `UploadedRecord`'s inferred type declares both keys as required with
-        // a possibly-undefined value, rather than as optional keys - an
-        // artefact of the explicit `z.ZodType` annotation on `optionalText` in
-        // the contract. Zod itself treats them as optional, so a payload
-        // without the keys parses; only the compiler disagrees. JSON drops
-        // undefined on the way into Redis either way.
-        record: {
-          email: `row${String(position)}@example.test`,
-          name: undefined,
-          companyDomain: undefined,
-        },
-      },
-      {
-        jobId: enrichmentJobId(batchId, position),
-        attempts: opts.attempts,
-        backoff: { type: 'exponential', delay: opts.backoffMs },
-        removeOnFail: false,
-      },
-    );
-  };
 
   it('succeeds on the second attempt and reports two attempts', async () => {
-    const { batchId, recordIds } = await seedBatch('retry-ok', 1);
+    const { batchId, recordIds } = await seedBatch(prisma, 'retry-ok', 1);
     const work = new ScriptedWork((attempt) => {
       if (attempt === 1) {
         throw new EnrichmentFailure('provider timed out', true);
@@ -153,7 +97,7 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
 
     try {
       worker = await startWorker({ postgres, redis }, { work });
-      await enqueue(batchId, recordIds[0] ?? '', 0, {
+      await enqueueRecord(queue, batchId, recordIds[0] ?? '', 0, {
         attempts: 3,
         backoffMs: 200,
       });
@@ -181,7 +125,7 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
   }, 60_000);
 
   it('waits longer before each successive attempt', async () => {
-    const { batchId, recordIds } = await seedBatch('retry-backoff', 1);
+    const { batchId, recordIds } = await seedBatch(prisma, 'retry-backoff', 1);
     const work = new ScriptedWork(() => {
       throw new EnrichmentFailure('still failing', true);
     });
@@ -195,14 +139,14 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
       // larger than the signal: a first measurement of this came back 359ms
       // then 215ms, which would have failed a growth assertion for reasons
       // that had nothing to do with the backoff being wrong.
-      await enqueue(batchId, recordIds[0] ?? '', 0, {
+      await enqueueRecord(queue, batchId, recordIds[0] ?? '', 0, {
         attempts: 3,
         backoffMs: 1_000,
       });
 
       await until(
         'all three attempts to run',
-        async () => Promise.resolve(work.runs.length >= 3),
+        async () => work.runs.length >= 3,
         30_000,
       );
 
@@ -221,7 +165,7 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
   }, 90_000);
 
   it('never retries a failure classified as non-retriable', async () => {
-    const { batchId, recordIds } = await seedBatch('retry-never', 1);
+    const { batchId, recordIds } = await seedBatch(prisma, 'retry-never', 1);
     const work = new ScriptedWork(() => {
       throw new EnrichmentFailure('the provider rejected this record', false);
     });
@@ -229,7 +173,7 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
 
     try {
       worker = await startWorker({ postgres, redis }, { work });
-      await enqueue(batchId, recordIds[0] ?? '', 0, {
+      await enqueueRecord(queue, batchId, recordIds[0] ?? '', 0, {
         attempts: 5,
         backoffMs: 200,
       });
@@ -260,7 +204,7 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
   }, 60_000);
 
   it('dead-letters an exhausted job with its error and attempt count', async () => {
-    const { batchId, recordIds } = await seedBatch('dlq-exhausted', 1);
+    const { batchId, recordIds } = await seedBatch(prisma, 'dlq-exhausted', 1);
     const work = new ScriptedWork(() => {
       throw new EnrichmentFailure('provider unavailable', true);
     });
@@ -268,7 +212,7 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
 
     try {
       worker = await startWorker({ postgres, redis }, { work });
-      await enqueue(batchId, recordIds[0] ?? '', 0, {
+      await enqueueRecord(queue, batchId, recordIds[0] ?? '', 0, {
         attempts: 2,
         backoffMs: 200,
       });
@@ -303,7 +247,7 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
   }, 60_000);
 
   it('lets the rest of a batch finish around one poisoned record', async () => {
-    const { batchId, recordIds } = await seedBatch('dlq-poison', 4);
+    const { batchId, recordIds } = await seedBatch(prisma, 'dlq-poison', 4);
     const poisoned = recordIds[2];
     const work = new ScriptedWork((_attempt, job) => {
       if (job.batchRecordId === poisoned) {
@@ -315,7 +259,7 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
     try {
       worker = await startWorker({ postgres, redis }, { work });
       for (const [position, recordId] of recordIds.entries()) {
-        await enqueue(batchId, recordId, position, {
+        await enqueueRecord(queue, batchId, recordId, position, {
           attempts: 2,
           backoffMs: 200,
         });

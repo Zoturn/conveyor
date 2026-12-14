@@ -129,6 +129,11 @@ export const errorCodeSchema = z.enum([
   'idempotency_key_required',
   'idempotency_key_conflict',
   'queue_at_capacity',
+  // This instance is shutting down, which is not the same answer as
+  // `queue_at_capacity` even though both are "try later": capacity is about the
+  // system, this is about one process. A client retrying immediately will reach
+  // a different instance and succeed, so there is nothing to back off from.
+  'shutting_down',
   'batch_not_found',
   'invalid_query',
 ]);

@@ -4,6 +4,7 @@ import type { StartedPostgres, StartedRedis } from '@conveyor/testing';
 import { Database } from '@conveyor/db';
 import type { INestApplication } from '@nestjs/common';
 import type { BatchFanOut } from '../src/batches/batch-fanout.service';
+import type { ShutdownState } from '../src/health/shutdown-state.service';
 
 /** Where the migrations live, so `migrate deploy` runs this repo's own SQL. */
 const DB_PACKAGE = path.resolve(__dirname, '..', '..', '..', 'packages', 'db');
@@ -23,6 +24,9 @@ export interface StartedApi {
    * and `Test` below.
    */
   fanOut: BatchFanOut;
+
+  /** The draining flag, for the same registry reason as `fanOut`. */
+  shutdown: ShutdownState;
 
   stop: () => Promise<void>;
 }
@@ -104,6 +108,8 @@ export async function startApi(
   const { Test } = require('@nestjs/testing') as typeof import('@nestjs/testing');
   const { BatchFanOut } =
     require('../src/batches/batch-fanout.service') as typeof import('../src/batches/batch-fanout.service');
+  const { ShutdownState: ShutdownToken } =
+    require('../src/health/shutdown-state.service') as typeof import('../src/health/shutdown-state.service');
   /* eslint-enable @typescript-eslint/no-require-imports */
 
   const moduleRef = await Test.createTestingModule({
@@ -116,6 +122,7 @@ export async function startApi(
   return {
     app,
     fanOut: app.get(BatchFanOut),
+    shutdown: app.get(ShutdownToken),
     stop: async (): Promise<void> => {
       await app.close();
       for (const key of Object.keys(env)) {
