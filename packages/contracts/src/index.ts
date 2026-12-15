@@ -20,8 +20,8 @@
 export { envSchema, parseEnv } from './env';
 export type { Env } from './env';
 
-export { uploadedRecordSchema } from './record';
-export type { UploadedRecord } from './record';
+export { enrichmentDataSchema, uploadedRecordSchema } from './record';
+export type { EnrichmentData, UploadedRecord } from './record';
 
 export {
   batchStateSchema,

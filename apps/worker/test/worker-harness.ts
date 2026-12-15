@@ -10,6 +10,9 @@ import type { StartedPostgres, StartedRedis } from '@conveyor/testing';
 import { Database } from '@conveyor/db';
 import type { INestApplicationContext } from '@nestjs/common';
 import type { RecordWork } from '../src/enrichment/record-work';
+import type { RecordState } from '../src/enrichment/record-state.service';
+import type { BatchProgress } from '../src/enrichment/batch-progress.service';
+import type { EnrichmentProvider } from '../src/enrichment/enrichment-provider';
 
 /** Where the migrations live, so `migrate deploy` runs this repo's own SQL. */
 const DB_PACKAGE = path.resolve(__dirname, '..', '..', '..', 'packages', 'db');
@@ -21,6 +24,27 @@ export interface WorkerDependencies {
 
 export interface StartedWorker {
   context: INestApplicationContext;
+
+  /**
+   * The wired-up collaborators, resolved inside the reset module registry.
+   *
+   * A test that imported `RecordState` at the top of the file and passed it to
+   * `context.get` would be handing over a different class object from the one
+   * this container registered, and the lookup would fail as though the provider
+   * were missing. Same trap as the overrides above.
+   *
+   * They are exposed because two of the guarantees here are not reachable
+   * through the queue. BullMQ will not hand one job to two workers at once -
+   * that is the point of a job lock - so the only way to test what happens when
+   * the same record is enriched twice simultaneously is to call the work twice
+   * directly. And settling a 5 000-record batch is a counting rule, not a queue
+   * behaviour; running 5 000 jobs to test it would take minutes and prove the
+   * same thing.
+   */
+  work: RecordWork;
+  state: RecordState;
+  batch: BatchProgress;
+
   stop: () => Promise<void>;
 }
 
@@ -64,7 +88,25 @@ export async function truncate(prisma: Database): Promise<void> {
  */
 export async function startWorker(
   deps: WorkerDependencies,
-  options: { work: RecordWork; env?: Record<string, string> },
+  options: {
+    /**
+     * Replace the per-record work entirely. Use this to drive the *queue's*
+     * behaviour - what a failure costs, when a record is finally failed -
+     * because it controls the one thing all of that keys off.
+     */
+    work?: RecordWork;
+    /**
+     * Replace only the provider, leaving the real work in place. Use this to
+     * test what the work itself does - the call, the upsert, the status change
+     * - against a controlled answer from the other side of the port.
+     *
+     * Overriding one or the other is the difference between "does the queue
+     * react correctly" and "does enrichment do the right thing", and a test
+     * should say which of those it means.
+     */
+    provider?: EnrichmentProvider;
+    env?: Record<string, string>;
+  } = {},
 ): Promise<StartedWorker> {
   const env = options.env ?? {};
 
@@ -80,14 +122,27 @@ export async function startWorker(
     require('../src/app.module') as typeof import('../src/app.module');
   const { RecordWork: WorkToken } =
     require('../src/enrichment/record-work') as typeof import('../src/enrichment/record-work');
+  const { RecordState: StateToken } =
+    require('../src/enrichment/record-state.service') as typeof import('../src/enrichment/record-state.service');
+  const { BatchProgress: ProgressToken } =
+    require('../src/enrichment/batch-progress.service') as typeof import('../src/enrichment/batch-progress.service');
+  const { EnrichmentProvider: ProviderToken } =
+    require('../src/enrichment/enrichment-provider') as typeof import('../src/enrichment/enrichment-provider');
   const { Test } =
     require('@nestjs/testing') as typeof import('@nestjs/testing');
   /* eslint-enable @typescript-eslint/no-require-imports */
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(WorkToken)
-    .useValue(options.work)
-    .compile();
+  let builder = Test.createTestingModule({ imports: [AppModule] });
+  if (options.work !== undefined) {
+    builder = builder.overrideProvider(WorkToken).useValue(options.work);
+  }
+  if (options.provider !== undefined) {
+    builder = builder
+      .overrideProvider(ProviderToken)
+      .useValue(options.provider);
+  }
+
+  const moduleRef = await builder.compile();
 
   // `init` is what runs the lifecycle hooks, and the workers do not exist
   // until it has: @nestjs/bullmq creates them in an `onModuleInit`.
@@ -95,6 +150,9 @@ export async function startWorker(
 
   return {
     context: moduleRef,
+    work: moduleRef.get(WorkToken),
+    state: moduleRef.get(StateToken),
+    batch: moduleRef.get(ProgressToken),
     stop: async (): Promise<void> => {
       await moduleRef.close();
       for (const key of Object.keys(env)) {

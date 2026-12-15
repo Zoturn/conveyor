@@ -238,10 +238,80 @@ out. Worth a follow-up, not worth widening this change.
 
 ## 6. Enrichment — implements `record-enrichment`
 
-- [ ] 6.1 Define the `EnrichmentProvider` port with an `undici`-based implementation under a request timeout, plus a deterministic fake that can fail, time out and rate-limit on demand. Verify: unit tests mapping timeouts, connection errors, `429` and `5xx` to retriable and other `4xx` to non-retriable.
-- [ ] 6.2 Implement the worker processor: call the provider, upsert the result, advance the record's status, and persist attempt count, last error and its classification on failure. Verify: integration tests asserting a success path, and that a failed record carries its diagnosis.
-- [ ] 6.3 Make repeat execution safe through the upsert against `UNIQUE (batch_record_id)`. Verify: an integration test running the same job twice concurrently and asserting exactly one result row and no unhandled error.
-- [ ] 6.4 Compute batch terminality from its records. Verify: a test with 2 permanent failures among 5000 records asserting the batch is terminal with the right counts.
+- [x] 6.1 Define the `EnrichmentProvider` port with an `undici`-based implementation under a request timeout, plus a deterministic fake that can fail, time out and rate-limit on demand. Verify: unit tests mapping timeouts, connection errors, `429` and `5xx` to retriable and other `4xx` to non-retriable.
+- [x] 6.2 Implement the worker processor: call the provider, upsert the result, advance the record's status, and persist attempt count, last error and its classification on failure. Verify: integration tests asserting a success path, and that a failed record carries its diagnosis.
+- [x] 6.3 Make repeat execution safe through the upsert against `UNIQUE (batch_record_id)`. Verify: an integration test running the same job twice concurrently and asserting exactly one result row and no unhandled error.
+- [x] 6.4 Compute batch terminality from its records. Verify: a test with 2 permanent failures among 5000 records asserting the batch is terminal with the right counts.
+
+Verified: 19 Docker-free unit tests covering the provider's classification against a real local HTTP
+server, and 7 integration tests covering the success path, a permanently rejected record, the
+concurrent-execution guarantee and batch terminality, against a real Postgres and Redis. The group's
+other suites still pass unchanged: 15 worker integration tests in total, 38 API e2e tests, 114 unit
+tests.
+
+What this group had to decide or discover:
+
+- **`undici` needs its response body consumed, even when the status made it useless.** A connection
+  cannot be handed back to the pool while an unread body is attached to it, so a provider returning
+  large error pages will stall a worker's pool rather than merely slow it. `body.dump()` on every
+  non-2xx path is the fix. Proving it took three attempts, and the first two are the lesson: a test
+  that made several failing calls and checked they all returned passed with the dump removed, and so
+  did a test that counted TCP connections - a short error body is already in the socket buffer when
+  undici hands it over, so the connection is free whether or not anyone reads it. Only a body large
+  enough not to be buffered (5MB, against a pool of one connection) makes the difference observable,
+  and then the symptom is a deadlock rather than extra sockets. The test now asserts that and says
+  what the earlier versions failed to prove.
+- **A 2xx carrying something that is not a JSON object is not retriable.** The provider answered,
+  promptly and successfully, with the wrong thing; asking again gets the same wrong thing, five
+  times, for money. A body that *stops arriving* is the opposite - that is a transport failure
+  wearing a parse error's clothes, and classifying it as content would permanently fail a record over
+  a dropped socket. Both cases are tested.
+- **Two timeouts, not one.** `headersTimeout` covers a provider that accepts the connection and then
+  says nothing; `bodyTimeout` covers one that starts answering and stalls mid-body. undici offers no
+  single overall deadline, so with only the first set, a response that trickles for ever is never a
+  timeout at all.
+- **Prisma's `upsert` really is atomic here.** The specs require the one-result guarantee to come from
+  the storage layer rather than from application timing, which rules out check-then-insert. Eight
+  concurrent executions of the same record produce one row and zero rejections, where a
+  check-then-insert would almost certainly have surfaced a unique-constraint violation - so the
+  guarantee rests on `UNIQUE (batch_record_id)` as intended. The test uses eight rather than two
+  deliberately: two executions may simply miss each other's window.
+- **`EnrichmentData`'s values are `z.json()`, not `z.unknown()`.** The difference is not documentation:
+  `unknown` is not assignable to the client's JSON input type, so storing it needs a cast - asserting
+  at the one point where the claim is actually checkable that the value is really JSON. Declaring it
+  in the schema means the parse proves it.
+
+Deviations, each deliberate:
+
+- **The provider is chosen at boot, and the rule is asymmetric.** With `ENRICHMENT_API_URL` set, the
+  HTTP implementation. Without it, the deterministic fake - except in production, where a missing URL
+  is a boot failure. A worker that quietly enriched a client's records with synthetic data is a far
+  worse outcome than a container that refuses to start, and the refusal is visible in seconds where
+  the fiction might go unnoticed for weeks. The shared env schema keeps the URL optional even though
+  this process requires it, because the same schema validates the API, and the API has no business
+  requiring a provider it never calls.
+- **The fake takes its instructions from the record, not from a switch.** An address prefixed
+  `reject-`, `ratelimit-`, `timeout-` or `unavailable-` gets that outcome. A fake with a
+  `failNextCall()` switch is not deterministic under concurrency - two jobs race for the switch - and
+  it cannot give one batch several fates at once, which is what the partial-failure behaviour needs.
+- **An already-enriched record short-circuits before anything is written.** The spec says a repeated
+  job changes nothing; without the guard the record would return to `in_flight`, the provider would be
+  called again for money, and the result row's timestamp would move, all to arrive where it started.
+  It is a saving and not a guarantee - two jobs can both read `false` - and the unique constraint is
+  what makes the simultaneous case safe. Checking first never makes check-then-act atomic.
+- **Batch state is derived, never incremented.** Every answer is a count over `batch_records`, because
+  a counter is a second copy of the truth and the copies diverge the first time a worker dies between
+  "finish the record" and "increment the batch". The cost is one count per record completion, plus a
+  second count for whichever record is last. Both writes are `updateMany` filtered on the current
+  state, so the transition is monotonic however many workers race on it.
+- **The 5 000-record terminality test seeds final statuses rather than running 5 000 jobs.** The rule
+  under test is how a batch's state is derived from its records' statuses - a counting question.
+  Running the queue to reach the same two counts would take minutes and test the queue instead. The
+  end-to-end version exists at an affordable size: a three-record batch reaching `completed` here, and
+  the poisoned-record test in the retry suite.
+- **Task 6.2 was partly already done.** Advancing the record's status and persisting the attempt
+  count, last error and classification landed in group 5, because 5.3's own scenarios required them.
+  What 6.2 added is the provider call and the result upsert.
 
 ## 7. Status surface — implements `batch-status`
 

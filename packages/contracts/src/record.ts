@@ -75,3 +75,30 @@ export const uploadedRecordSchema = z.object({
 
 /** Inferred, never hand-written: the schema is the only definition. */
 export type UploadedRecord = z.infer<typeof uploadedRecordSchema>;
+
+/**
+ * What the provider gives back for one record.
+ *
+ * Any JSON object, validated no further than that. The column it lands in is
+ * `jsonb` and the design says the response is stored as received, so pinning a
+ * field list here would be inventing a contract the provider has not agreed to
+ * - and the first time it added a field, this schema would start silently
+ * dropping it.
+ *
+ * What *is* enforced is that it is an object: not an array, not a bare string,
+ * not null. The status surface reads named fields out of it, and a column that
+ * might hold `42` makes every one of those reads a type check.
+ *
+ * A real integration against a named provider would replace this with that
+ * provider's documented response schema, and should.
+ *
+ * The values are `z.json()` rather than `z.unknown()`, which matters past
+ * documentation: the type goes straight into a `jsonb` column, and the client's
+ * input type accepts JSON rather than anything at all. With `unknown` the only
+ * way to store it is a cast - asserting at the one point where the claim is
+ * actually checkable that the value really is JSON. Saying so in the schema
+ * means the parse proves it instead.
+ */
+export const enrichmentDataSchema = z.record(z.string(), z.json());
+
+export type EnrichmentData = z.infer<typeof enrichmentDataSchema>;

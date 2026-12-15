@@ -5,6 +5,7 @@ import { UnrecoverableError } from 'bullmq';
 import type { Job } from 'bullmq';
 import { ENRICHMENT_QUEUE, enrichmentJobSchema } from '@conveyor/contracts';
 import type { EnrichmentJob, Env } from '@conveyor/contracts';
+import { BatchProgress } from './batch-progress.service';
 import { RecordState } from './record-state.service';
 import { isEnrichmentFailure, RecordWork } from './record-work';
 
@@ -37,6 +38,7 @@ export class EnrichmentProcessor
   constructor(
     private readonly work: RecordWork,
     private readonly state: RecordState,
+    private readonly batch: BatchProgress,
     private readonly config: ConfigService<Env, true>,
   ) {
     super();
@@ -141,11 +143,32 @@ export class EnrichmentProcessor
     const attempt = job.attemptsMade + 1;
     const permitted = job.opts.attempts ?? 1;
 
+    // Already done, so there is nothing to do. A job can arrive for a record
+    // that is already enriched - a replayed fan-out, a manual retry, a
+    // redelivery after a lost acknowledgement - and the correct response is to
+    // acknowledge it and change nothing. Without this the record would go back
+    // to `in_flight`, the provider would be called again for money, and the
+    // result row's timestamp would move, all to end where it started.
+    //
+    // This is a saving, not a guarantee. Two jobs for one record can both read
+    // `false` here; the unique constraint under `storeResult` is what makes
+    // that case safe. Checking first never makes check-then-act atomic, and
+    // this does not pretend to.
+    if (await this.state.isEnriched(data.batchRecordId)) {
+      this.log.log(
+        `Record ${data.batchRecordId} is already enriched; nothing to do`,
+      );
+
+      return;
+    }
+
     await this.state.markInFlight(data.batchRecordId, attempt);
+    await this.batch.markProcessing(data.batchId);
 
     try {
       await this.work.run(data);
       await this.state.markEnriched(data.batchRecordId);
+      await this.batch.settleIfComplete(data.batchId);
     } catch (error) {
       const retriable = isEnrichmentFailure(error) ? error.retriable : true;
       const message = error instanceof Error ? error.message : String(error);
@@ -169,6 +192,13 @@ export class EnrichmentProcessor
         `Record ${data.batchRecordId} failed on attempt ${String(attempt)}/${String(permitted)}` +
           ` (${retriable ? 'retriable' : 'not retriable'}): ${message}`,
       );
+
+      // Only a terminal failure can finish a batch. A record going back to
+      // `pending` for another attempt leaves the batch outstanding, and asking
+      // here would be two counting queries that can only answer "not yet".
+      if (terminal) {
+        await this.batch.settleIfComplete(data.batchId);
+      }
 
       if (!retriable) {
         // Tells BullMQ to stop here rather than serve the remaining attempts.

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { EnrichmentData } from '@conveyor/contracts';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** What a failed attempt is recorded as. */
@@ -35,6 +36,52 @@ export class RecordState {
     await this.prisma.batchRecord.update({
       where: { id: batchRecordId },
       data: { status: 'in_flight', attempts: attempt },
+    });
+  }
+
+  /**
+   * Has this record already been enriched?
+   *
+   * Asked before anything is written, so that a job which has already been done
+   * - a manual retry, a replayed fan-out, a job BullMQ redelivered after a lost
+   * acknowledgement - costs nothing and changes nothing. Without this the
+   * record would be set back to `in_flight`, the provider called again for
+   * money, and the result row's `updated_at` moved, all to arrive at the state
+   * it was already in.
+   *
+   * It is a guard, not a guarantee: two jobs for the same record can both read
+   * `false` here and both proceed. That is what the unique constraint behind
+   * `storeResult` is for. This saves the common case; the constraint handles
+   * the simultaneous one.
+   */
+  async isEnriched(batchRecordId: string): Promise<boolean> {
+    const record = await this.prisma.batchRecord.findUnique({
+      where: { id: batchRecordId },
+      select: { status: true },
+    });
+
+    return record?.status === 'enriched';
+  }
+
+  /**
+   * Store the provider's answer for a record.
+   *
+   * An upsert against `UNIQUE (batch_record_id)`, which is the whole of this
+   * system's defence against at-least-once delivery duplicating data. Two
+   * workers running the same job at the same moment both write; one inserts and
+   * the other updates, and there is one row either way. The guarantee lives in
+   * the constraint rather than in any ordering of these two calls, which is the
+   * only place it can live - no amount of checking first makes a check-then-act
+   * safe.
+   */
+  async storeResult(
+    batchRecordId: string,
+    data: EnrichmentData,
+  ): Promise<void> {
+    await this.prisma.enrichmentResult.upsert({
+      where: { batchRecordId },
+      create: { batchRecordId, data },
+      update: { data },
     });
   }
 

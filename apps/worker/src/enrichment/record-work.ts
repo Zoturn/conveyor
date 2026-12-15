@@ -73,16 +73,3 @@ export abstract class RecordWork {
   abstract run(job: EnrichmentJob): Promise<void>;
 }
 
-/**
- * The placeholder implementation, until the provider exists.
- *
- * It does nothing and says so, rather than inventing a result: a fake that
- * wrote plausible-looking enrichment data would make the pipeline look finished
- * while storing fiction. Replaced by the real provider-backed implementation in
- * the enrichment change; what this does let us do is run the queue end to end.
- */
-export class UnimplementedRecordWork extends RecordWork {
-  async run(): Promise<void> {
-    await Promise.resolve();
-  }
-}

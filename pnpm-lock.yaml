@@ -199,6 +199,9 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.2
+      undici:
+        specifier: ^8.14.1
+        version: 8.14.1
     devDependencies:
       '@conveyor/testing':
         specifier: workspace:*
