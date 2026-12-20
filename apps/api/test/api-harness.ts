@@ -142,3 +142,18 @@ export async function startApi(
 export function csv(rows: readonly string[]): string {
   return ['email,name,companyDomain', ...rows].join('\n');
 }
+
+/**
+ * `count` valid CSV rows, each with a distinct email.
+ *
+ * Shared because every suite that needs a batch of a given size wants exactly
+ * this and nothing more. The email is derived from the position so a failure
+ * names the row it is about.
+ */
+export function rowsFor(count: number): string[] {
+  return Array.from(
+    { length: count },
+    (_unused, index) =>
+      `row${String(index)}@example.test,Name ${String(index)},x.test`,
+  );
+}

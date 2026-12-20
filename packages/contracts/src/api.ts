@@ -59,6 +59,18 @@ export const batchRecordCountsSchema = z.object({
   failed: count,
 });
 
+/**
+ * A batch id, as it arrives in a path.
+ *
+ * Declared here and reused rather than written as `z.uuid()` at each use,
+ * because it is also what the read endpoints check *before* querying. The ids
+ * are `uuid` columns, so a path segment that is not a UUID does not reach the
+ * database as a miss - it reaches it as a type error, and Postgres answers
+ * 22P02 rather than "no rows". Checking the format first is what turns that
+ * into the 404 the client is owed.
+ */
+export const batchIdSchema = z.uuid();
+
 export const batchStatusResponseSchema = z.object({
   id: z.uuid(),
   state: batchStateSchema,
@@ -165,6 +177,7 @@ export const invalidRowsResponseSchema = errorResponseSchema.extend({
   invalidRows: z.array(rowErrorSchema),
 });
 
+export type BatchId = z.infer<typeof batchIdSchema>;
 export type BatchAcceptedResponse = z.infer<typeof batchAcceptedResponseSchema>;
 export type BatchRecordCounts = z.infer<typeof batchRecordCountsSchema>;
 export type BatchStatusResponse = z.infer<typeof batchStatusResponseSchema>;

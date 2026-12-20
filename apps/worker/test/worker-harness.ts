@@ -5,7 +5,7 @@ import {
   enrichmentJobId,
 } from '@conveyor/contracts';
 import type { EnrichmentJob } from '@conveyor/contracts';
-import { startPostgres, startRedis } from '@conveyor/testing';
+import { startPostgres, startRedis, until } from '@conveyor/testing';
 import type { StartedPostgres, StartedRedis } from '@conveyor/testing';
 import { Database } from '@conveyor/db';
 import type { INestApplicationContext } from '@nestjs/common';
@@ -162,33 +162,6 @@ export async function startWorker(
   };
 }
 
-/**
- * Wait for something the worker does in the background.
- *
- * Polling rather than a fixed sleep: a sleep long enough to be reliable on a
- * loaded CI machine makes every test slow, and one short enough to be quick is
- * a flake waiting to happen. The deadline is what fails the test, and the
- * message is what says which condition never came true.
- */
-export async function until(
-  what: string,
-  predicate: () => boolean | Promise<boolean>,
-  timeoutMs = 15_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-
-  for (;;) {
-    if (await predicate()) {
-      return;
-    }
-    if (Date.now() > deadline) {
-      throw new Error(
-        `Timed out after ${String(timeoutMs)}ms waiting for: ${what}`,
-      );
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
 
 /** A batch and its records, as the intake endpoint would have left them. */
 export async function seedBatch(
@@ -262,3 +235,7 @@ export async function enqueueRecord(
     },
   );
 }
+
+// Re-exported so the specs keep importing it from the harness they already
+// import everything else from.
+export { until };

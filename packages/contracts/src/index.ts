@@ -46,6 +46,7 @@ export {
 
 export {
   batchAcceptedResponseSchema,
+  batchIdSchema,
   batchRecordCountsSchema,
   batchStatusResponseSchema,
   errorCodeSchema,
@@ -58,6 +59,7 @@ export {
 } from './api';
 export type {
   BatchAcceptedResponse,
+  BatchId,
   BatchRecordCounts,
   BatchStatusResponse,
   ErrorCode,

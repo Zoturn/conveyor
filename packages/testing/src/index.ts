@@ -11,3 +11,5 @@ export type { StartedPostgres, StartPostgresOptions } from './postgres';
 
 export { startRedis } from './redis';
 export type { StartedRedis } from './redis';
+
+export { until } from './until';

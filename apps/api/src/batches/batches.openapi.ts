@@ -3,14 +3,19 @@ import {
   ApiBody,
   ApiConsumes,
   ApiOperation,
+  ApiParam,
+  ApiQuery,
   ApiResponse,
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
   batchAcceptedResponseSchema,
+  batchStatusResponseSchema,
   errorResponseSchema,
   invalidRowsResponseSchema,
+  jobPageResponseSchema,
+  recordStatusSchema,
 } from '@conveyor/contracts';
 
 /**
@@ -112,4 +117,64 @@ export const ApiBatchUpload = (): MethodDecorator =>
           'so the same file may be resent with the same key.',
       ),
     }),
+  );
+
+/** Documents `GET /v1/batches/:id`. */
+export const ApiBatchStatus = (): MethodDecorator =>
+  applyDecorators(
+    ApiOperation({
+      summary: "A batch's state and progress counts",
+      description:
+        'The counts always sum to `totalRecords`: every record is in exactly' +
+        ' one status.',
+    }),
+    ApiParam({ name: 'id', description: 'The batch id.', format: 'uuid' }),
+    ApiResponse({
+      status: 200,
+      description: 'The batch.',
+      schema: openApiSchema(batchStatusResponseSchema),
+    }),
+    ApiResponse({ status: 404, ...error('No batch with that id.') }),
+  );
+
+/** Documents `GET /v1/batches/:id/jobs`. */
+export const ApiJobListing = (): MethodDecorator =>
+  applyDecorators(
+    ApiOperation({
+      summary: "A page of a batch's jobs",
+      description:
+        'Paged on `position`, which never changes for the life of a batch, so' +
+        ' a page boundary cannot move while a client reads. `nextCursor` is' +
+        ' `null` on the last page.',
+    }),
+    ApiParam({ name: 'id', description: 'The batch id.', format: 'uuid' }),
+    ApiQuery({
+      name: 'status',
+      required: false,
+      // Listed from the schema, like everything else here: a documented value
+      // the validator rejects is worse than no documentation at all.
+      enum: recordStatusSchema.options,
+      description: 'Return only records in this status. Omit for all of them.',
+    }),
+    ApiQuery({
+      name: 'limit',
+      required: false,
+      schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
+    }),
+    ApiQuery({
+      name: 'after',
+      required: false,
+      schema: { type: 'integer', minimum: 0 },
+      description: 'The `nextCursor` from the previous page.',
+    }),
+    ApiResponse({
+      status: 200,
+      description: 'One page of jobs.',
+      schema: openApiSchema(jobPageResponseSchema),
+    }),
+    ApiResponse({
+      status: 400,
+      ...error('The query could not be answered; names the permitted values.'),
+    }),
+    ApiResponse({ status: 404, ...error('No batch with that id.') }),
   );

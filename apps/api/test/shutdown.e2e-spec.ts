@@ -53,7 +53,14 @@ describeWithDocker('an API instance that is shutting down', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ status: 'ready' });
+
+    // Readiness aggregates several checks now, so the shutdown flag is read
+    // out of the body by name rather than the whole body being compared. The
+    // dependency probes themselves are covered in `readiness.e2e-spec.ts`.
+    expect(response.body).toMatchObject({
+      status: 'ok',
+      info: { shutdown: { status: 'up' } },
+    });
   });
 
   it('fails readiness once shutdown begins', async () => {
@@ -70,7 +77,10 @@ describeWithDocker('an API instance that is shutting down', () => {
     );
 
     expect(response.status).toBe(503);
-    expect(response.body).toEqual({ status: 'draining' });
+    expect(response.body).toMatchObject({
+      status: 'error',
+      error: { shutdown: { status: 'down' } },
+    });
   });
 
   it('refuses a new upload while draining, and persists nothing', async () => {

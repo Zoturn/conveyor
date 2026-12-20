@@ -14,6 +14,7 @@ import type { Database } from '@conveyor/db';
 import {
   connect,
   csv,
+  rowsFor,
   startApi,
   startDatabase,
   startQueue,
@@ -68,12 +69,6 @@ describeWithDocker('fan-out', () => {
         filename: 'records.csv',
         contentType: 'text/csv',
       });
-
-  const rowsFor = (count: number): string[] =>
-    Array.from(
-      { length: count },
-      (_, index) => `row${String(index)}@example.test,Name ${String(index)},x.test`,
-    );
 
   it('enqueues exactly one job per record', async () => {
     const response = await upload(rowsFor(25), 'fanout-1');

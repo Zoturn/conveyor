@@ -315,9 +315,68 @@ Deviations, each deliberate:
 
 ## 7. Status surface — implements `batch-status`
 
-- [ ] 7.1 Implement `GET /v1/batches/:id` returning state, total and per-status counts. Verify: e2e tests asserting counts sum to the total mid-run, the documented state progression, and `404` for an unknown id.
-- [ ] 7.2 Implement `GET /v1/batches/:id/jobs`, paginated and filterable by status, each entry carrying position, status, attempts and last error. Verify: e2e tests for a failed-only filter, a paginated listing, and `400` naming the permitted values on a bad filter.
-- [ ] 7.3 Implement `GET /health` and `GET /health/ready` with `@nestjs/terminus`, readiness covering Postgres and Redis. Verify: a test asserting readiness fails while Redis is unreachable and recovers when it returns.
+- [x] 7.1 Implement `GET /v1/batches/:id` returning state, total and per-status counts. Verify: e2e tests asserting counts sum to the total mid-run, the documented state progression, and `404` for an unknown id.
+- [x] 7.2 Implement `GET /v1/batches/:id/jobs`, paginated and filterable by status, each entry carrying position, status, attempts and last error. Verify: e2e tests for a failed-only filter, a paginated listing, and `400` naming the permitted values on a bad filter.
+- [x] 7.3 Implement `GET /health` and `GET /health/ready` with `@nestjs/terminus`, readiness covering Postgres and Redis. Verify: a test asserting readiness fails while Redis is unreachable and recovers when it returns.
+
+Verified: 9 Docker-free unit tests for the query refusal, and 13 new API e2e tests - 10 covering the
+status and listing endpoints, 3 covering liveness and readiness against a real Postgres and Redis.
+The whole suite still passes: 51 API e2e tests in 6 suites, 123 unit tests, 9 database and 15 worker
+integration tests.
+
+What this group had to decide or discover:
+
+- **The readiness test needed a socket of its own.** "Redis is unreachable, then it comes back" has no
+  honest staging through Testcontainers: stopping a container is one-way, restarting it changes the
+  mapped port and leaves no window to observe while it is down, and mocking the client would test the
+  mock rather than the reconnect. A TCP forwarder the test can shut and reopen on the same port makes
+  both transitions exact, and the refusal comes from the operating system.
+- **A readiness probe needs a deadline of its own, or it reports nothing.** BullMQ forces
+  `maxRetriesPerRequest: null` onto its connection, and under that setting ioredis does not fail a
+  command issued while the connection is down - it parks it in the offline queue awaiting a reconnect
+  that may never come. An unbounded probe therefore hangs instead of answering "down", which is worse
+  than failing: the orchestrator sees a timeout with no reason, and nothing is logged. Confirmed by
+  removing the deadline and watching the test fail rather than by reasoning about it.
+- **The probe calls what a request calls.** `getWaitingCount()`, the same call the admission gate
+  makes on every upload, rather than a `PING` on the raw client. A probe is worth having only insofar
+  as it exercises what a real request needs, and this also keeps the code off BullMQ 6's
+  Redis-specific escape hatch - which moved behind `getBackend()` precisely because a queue need not
+  be Redis-backed.
+- **Liveness checks nothing, deliberately.** Anything it checked, it could fail on, and the answer to
+  a failed liveness probe is a restart. A liveness probe that reaches for Postgres turns a database
+  blip into a restart loop across every replica.
+- **A non-UUID path segment is a type error, not a miss.** The ids are `uuid` columns, so
+  `findUnique` with `not-a-uuid` reaches Postgres and comes back as 22P02 rather than "no rows" - a
+  500 where the client is owed a 404. The format is checked before the query, against a schema
+  declared once in the contracts package.
+
+Deviations, each deliberate:
+
+- **An unknown id and a malformed id get the same 404.** The only question the endpoint is being
+  asked is whether there is a batch here, and the answer is no either way. Splitting them into 404 and
+  400 would tell an unauthenticated caller what this service's ids look like.
+- **The listing checks the batch exists before filtering.** An unknown batch is a 404 rather than an
+  empty page, because "no such batch" and "that batch has no failed records" are different answers,
+  and a client acting on the second when the first is true waits for ever for work that is not
+  coming. It costs one indexed lookup.
+- **Pagination is a position cursor, not an offset.** Position is immutable for the life of a batch,
+  so a page boundary cannot move while a client reads. Under an offset, a record whose status changes
+  between two requests can push an unseen row from page 2 onto page 3. One row more than the page is
+  fetched and dropped, which distinguishes "full" from "there is more" without a second count that
+  could disagree with the page it describes.
+- **The bad-filter refusal names the permitted values, read off the schema.** Writing the list twice
+  is how an endpoint ends up rejecting a value its own error message recommended. The refusal is a
+  pure function, so the branch that matters is tested without a container; it is wired in through the
+  standard validation pipe's `exceptionFactory` so the body stays in this API's error envelope rather
+  than Nest's default shape.
+- **5.6's minimal readiness endpoint was extended, not replaced.** The draining flag is now one
+  indicator among three, so a draining instance still reports *why* in the same body: an orchestrator
+  reads only the status code, but whoever is reading logs during a bad deploy needs to tell "shutting
+  down" from "Postgres is gone". The shutdown suite's assertions were updated to the aggregated shape,
+  and its draining coverage was left where it was rather than duplicated here.
+- **Terminus's own `PrismaHealthIndicator` is used for Postgres**, with `withTimeout` rather than its
+  deprecated `timeout` option. There is no Redis indicator to reuse: `MicroserviceHealthIndicator`
+  would open a second connection through a transport and prove that *some* Redis is reachable.
 
 ## 8. End-to-end verification
 

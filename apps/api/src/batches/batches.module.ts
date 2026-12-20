@@ -4,6 +4,7 @@ import { QueueModule } from '../queue/queue.module';
 import { AdmissionGate } from './admission-gate.service';
 import { BatchFanOut } from './batch-fanout.service';
 import { BatchIntakeService } from './batch-intake.service';
+import { BatchQueryService } from './batch-query.service';
 import { BatchesController } from './batches.controller';
 
 /**
@@ -16,6 +17,6 @@ import { BatchesController } from './batches.controller';
 @Module({
   imports: [QueueModule, HealthModule],
   controllers: [BatchesController],
-  providers: [AdmissionGate, BatchIntakeService, BatchFanOut],
+  providers: [AdmissionGate, BatchIntakeService, BatchQueryService, BatchFanOut],
 })
 export class BatchesModule {}

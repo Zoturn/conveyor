@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { recordStatusSchema } from '@conveyor/contracts';
 import type {
   ErrorCode,
   ErrorResponse,
@@ -133,3 +134,73 @@ export const serviceDraining = (): IntakeException =>
     'shutting_down',
     'This instance is shutting down. Retry the request.',
   );
+
+/** No batch with that id, whether it never existed or the id is not even an id. */
+export const batchNotFound = (id: string): IntakeException =>
+  refuse(
+    HttpStatus.NOT_FOUND,
+    'batch_not_found',
+    `No batch with id ${id}.`,
+  );
+
+/**
+ * A query this endpoint cannot answer.
+ *
+ * Pure, and separate from the pipe that calls it, because deciding what a bad
+ * query means is the part worth testing: the permitted values have to reach the
+ * client, and a message that merely said "invalid" would leave them guessing at
+ * a closed set the server already knows.
+ *
+ * The permitted values are read off the schema rather than written out, so the
+ * list in a 400 cannot drift from the list the validator enforces. Writing them
+ * twice is how an endpoint ends up rejecting a value its own error message
+ * recommended.
+ */
+export const invalidJobQuery = (
+  issues: readonly { readonly message: string; readonly path?: unknown }[],
+): IntakeException => {
+  const described = issues
+    .map((issue) => {
+      const field = fieldOf(issue.path);
+
+      return field === undefined ? issue.message : `${field}: ${issue.message}`;
+    })
+    .join('; ');
+
+  const mentionsStatus = issues.some(
+    (issue) => fieldOf(issue.path) === 'status',
+  );
+  const permitted = mentionsStatus
+    ? ` Permitted status values: ${recordStatusSchema.options.join(', ')}.`
+    : '';
+
+  return refuse(
+    HttpStatus.BAD_REQUEST,
+    'invalid_query',
+    `This query cannot be answered. ${described}.${permitted}`,
+  );
+};
+
+/** The first path segment of a validation issue, when it has one. */
+const fieldOf = (path: unknown): string | undefined => {
+  if (!Array.isArray(path) || path.length === 0) {
+    return undefined;
+  }
+
+  const [first] = path as unknown[];
+  if (typeof first === 'string') {
+    return first;
+  }
+
+  // Standard Schema allows a path segment to be `{ key }` rather than a bare
+  // key, and zod sends the bare form - but reading only the shape zod happens
+  // to send would break the day it changed, or the day another validator was
+  // put behind the same pipe.
+  if (typeof first === 'object' && first !== null && 'key' in first) {
+    const { key } = first as { key: unknown };
+
+    return typeof key === 'string' ? key : undefined;
+  }
+
+  return undefined;
+};
