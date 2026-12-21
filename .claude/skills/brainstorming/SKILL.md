@@ -29,7 +29,7 @@ Before you start implementing, you must, in order:
    human partner pick one (see Lay out the approaches).
 2. Write the design doc, short or full (see Size the Work).
 3. Get their approval of that doc.
-4. Invoke the superpowers:writing-plans skill.
+4. Invoke the `spec-gate` skill with the approved design as its input (my-kit change: not superpowers:writing-plans).
 
 If nothing is open when you write your first message and there's one
 sensible way, steps 1 to 3 happen in that message (see Your First
@@ -242,10 +242,10 @@ For a small change, the short design covers the same points in a line
 or two each and goes straight to your human partner, without the
 builder check.
 
-**Where it goes:** in a software repo,
-`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, committed.
-Otherwise, pick a sensible place and say where. Your human partner's
-preferences override both.
+**Where it goes (my-kit change):** `docs/brainstorm/YYYY-MM-DD-<topic>-design.md`.
+If `.claude/kit.json` has `"personal": true`, do not commit it: add the path
+to `.git/info/exclude`. Do not add "Next steps" sections to the doc. Your human
+partner's preferences override this.
 
 **Builder check** (for a project): dispatch a fresh subagent with
 `builder-check-prompt.md` in this directory. When you tell your human
@@ -278,8 +278,9 @@ and the gate goes with it. A spike they said yes to may be built; it
 stays labeled throwaway, and keeping what it produced is a new request
 that comes back through this gate.
 
-After the design doc is approved, the next step is the plan: invoke
-superpowers:writing-plans and no other skill.
+After the design doc is approved, the next step is the `spec-gate` skill, with
+the approved design as its input (my-kit change). Do not invoke
+superpowers:writing-plans.
 </HARD-GATE>
 
 ## Red Flags

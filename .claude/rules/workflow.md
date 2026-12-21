@@ -1,6 +1,6 @@
 # Workflow rules
 
-- Read existing code and reuse existing components/utilities before writing new ones.
+- Reuse before building. Before adding a component, helper, endpoint, config key, default or pattern: (1) read the project docs that describe it (architecture map, flow docs, `CLAUDE.md`); (2) search the code and similar screens or flows; (3) extend or generalise what exists. If you still add something new, say in one line what you checked and why it didn't fit.
 - Keep changes scoped to what was asked. Do not refactor unrelated code.
 - Run lint, type-check and tests after changes; report failures instead of hiding them.
 - Never invent APIs, packages or config keys. If unsure, check the docs or the code.

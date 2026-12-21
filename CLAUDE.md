@@ -65,16 +65,17 @@ k8s manifests run on kind.
   against either.
 
 <!-- my-kit:start -->
-
 @.claude/rules/brainstorming.md
 @.claude/rules/model-advice.md
 @.claude/rules/nestjs.md
 @.claude/rules/nextjs.md
 @.claude/rules/no-attribution.md
+@.claude/rules/partial-failure.md
 @.claude/rules/postgres.md
 @.claude/rules/react.md
 @.claude/rules/spec-gate.md
 @.claude/rules/testing.md
+@.claude/rules/trust-boundaries.md
 @.claude/rules/typescript.md
 @.claude/rules/workflow.md
 <!-- my-kit:end -->

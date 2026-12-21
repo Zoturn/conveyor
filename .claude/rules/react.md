@@ -1,6 +1,6 @@
 # React rules
 
-- Check Storybook and existing components before creating a new one; do not duplicate.
-- New shared components get a Storybook story.
-- Keep components small; move data fetching and logic into hooks.
-- Test behaviour with Testing Library, not implementation details.
+- Check existing components (and Storybook, if the project has it) before creating a new one; do not duplicate.
+- If the project uses Storybook, new shared components get a story.
+- Keep components small; move client-side state and logic into hooks (where the framework fetches data on the server, follow its rules for fetching).
+- Test behaviour, not implementation details, with the project's own test tools (Testing Library if it is installed).

@@ -39,6 +39,9 @@ State the verdict in two lines, for example:
 - **No spec:** continue straight to implementation. Keep to the scope of the task.
 - **Spec needed:** create the OpenSpec change proposal (proposal, tasks, spec deltas) following the OpenSpec instructions in this project,
   validate it, show a short summary, and WAIT for the user's approval before implementing. If a related active change exists, update it instead of opening a new one.
+- **A brainstorm doc is input, not an artifact.** Write the OpenSpec `design.md` fresh as a technical design: decisions as built, risks, open questions.
+  Never paste the brainstorm doc, its rejected approaches, its process notes or its "Next" section. If the brainstorm doc is personal (not committed),
+  do not link to it or say it exists. When implementation departs from a design decision, update `design.md` in the same commit.
 
 ## 4. Re-check while working
 If a "no spec" task turns out to change behavior, stop, say so, and switch to the spec path.
