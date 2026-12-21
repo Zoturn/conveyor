@@ -17,6 +17,20 @@ import { isEnrichmentFailure, RecordWork } from './record-work';
  * delegates the record's half to `RecordWork`. The division is what makes retry
  * and dead-lettering testable without a provider.
  */
+/**
+ * What the queue still needs to know once a record has been accounted for.
+ *
+ * Returned rather than thrown so that the batch's projection can be updated
+ * between the record's accounting and the error reaching BullMQ. Those were one
+ * `try` until they had to be separated; see `runOne`.
+ */
+interface AttemptFailure {
+  /** Whether this was the record's last attempt, so the batch may be finishable. */
+  terminal: boolean;
+  /** The error to hand back to BullMQ, already classified. */
+  error: unknown;
+}
+
 @Processor(ENRICHMENT_QUEUE)
 export class EnrichmentProcessor
   extends WorkerHost
@@ -143,11 +157,12 @@ export class EnrichmentProcessor
     const attempt = job.attemptsMade + 1;
     const permitted = job.opts.attempts ?? 1;
 
-    // Already done, so there is nothing to do. A job can arrive for a record
-    // that is already enriched - a replayed fan-out, a manual retry, a
-    // redelivery after a lost acknowledgement - and the correct response is to
-    // acknowledge it and change nothing. Without this the record would go back
-    // to `in_flight`, the provider would be called again for money, and the
+    // Already enriched, so there is no work to do - but there may still be a
+    // batch to finish. A job can arrive for a record that is already enriched
+    // (a replayed fan-out, a manual retry, a redelivery after a lost
+    // acknowledgement) and the correct response is to acknowledge it and call
+    // no provider. Without this branch the record would go back to
+    // `in_flight`, the provider would be called again for money, and the
     // result row's timestamp would move, all to end where it started.
     //
     // This is a saving, not a guarantee. Two jobs for one record can both read
@@ -156,8 +171,17 @@ export class EnrichmentProcessor
     // this does not pretend to.
     if (await this.state.isEnriched(data.batchRecordId)) {
       this.log.log(
-        `Record ${data.batchRecordId} is already enriched; nothing to do`,
+        `Record ${data.batchRecordId} is already enriched; settling its batch`,
       );
+
+      // Settling from here is not belt-and-braces. Marking the record and
+      // settling the batch are two writes, so a worker that dies between them
+      // leaves a batch with nothing outstanding and a state of `processing`.
+      // Nothing else would ever correct that: a batch is only settled when a
+      // record finishes, this record has finished, and there is no sweeper.
+      // Returning early stranded such a batch for good - the redelivery that
+      // reaches this branch is the only thing that can repair it.
+      await this.batch.settleIfComplete(data.batchId);
 
       return;
     }
@@ -165,10 +189,53 @@ export class EnrichmentProcessor
     await this.state.markInFlight(data.batchRecordId, attempt);
     await this.batch.markProcessing(data.batchId);
 
+    const failure = await this.enrichRecord(data, attempt, permitted);
+
+    // Settlement sits outside the record's accounting, which is the only place
+    // it can safely sit. While it shared a `try` with the work, a database
+    // blip *during settlement* was recorded as a failed enrichment: the record
+    // had its result stored and was marked `enriched`, and the catch then
+    // overwrote that status with `pending`, or with `failed` on the last
+    // attempt. The record reported a failure that never happened.
+    //
+    // Only a terminal failure can finish a batch. A record going back to
+    // `pending` for another attempt leaves the batch outstanding, and asking
+    // anyway would be two counting queries that can only answer "not yet".
+    if (failure === undefined || failure.terminal) {
+      // Deliberately not caught. If this throws, the job fails and comes back,
+      // and the already-enriched branch above settles the batch on the next
+      // attempt. Letting the error reach BullMQ buys that second chance; a
+      // swallowed one would leave the batch unfinished with nothing to notice.
+      // The cost is that a settlement error replaces the enrichment's own
+      // error on the way out, so a non-retriable failure can be served another
+      // attempt it would otherwise have been spared. A wasted attempt is the
+      // cheaper of the two.
+      await this.batch.settleIfComplete(data.batchId);
+    }
+
+    if (failure !== undefined) {
+      throw failure.error;
+    }
+  }
+
+  /**
+   * Do one record's work and write down what happened to it.
+   *
+   * Returns `undefined` once the record is enriched, or what the queue still
+   * needs to know when it is not. The batch is deliberately untouched here:
+   * this method owns the *record*, and keeping the batch's projection out of
+   * its `try` is what stops a settlement error being charged to the record.
+   */
+  private async enrichRecord(
+    data: EnrichmentJob,
+    attempt: number,
+    permitted: number,
+  ): Promise<AttemptFailure | undefined> {
     try {
       await this.work.run(data);
       await this.state.markEnriched(data.batchRecordId);
-      await this.batch.settleIfComplete(data.batchId);
+
+      return undefined;
     } catch (error) {
       const retriable = isEnrichmentFailure(error) ? error.retriable : true;
       const message = error instanceof Error ? error.message : String(error);
@@ -193,25 +260,20 @@ export class EnrichmentProcessor
           ` (${retriable ? 'retriable' : 'not retriable'}): ${message}`,
       );
 
-      // Only a terminal failure can finish a batch. A record going back to
-      // `pending` for another attempt leaves the batch outstanding, and asking
-      // here would be two counting queries that can only answer "not yet".
-      if (terminal) {
-        await this.batch.settleIfComplete(data.batchId);
-      }
-
-      if (!retriable) {
-        // Tells BullMQ to stop here rather than serve the remaining attempts.
-        // Without this the job would sit through its whole backoff schedule to
+      return {
+        terminal,
+        // A retriable error goes back as it arrived, so BullMQ schedules the
+        // next attempt or moves the job to the failed set if this was the last
+        // one. The failed set is the dead-letter queue, and it keeps the
+        // payload, the attempt count and this message.
+        //
+        // A non-retriable one is handed back as `UnrecoverableError`, which
+        // tells BullMQ to stop here rather than serve the remaining attempts.
+        // Without it the job would sit through its whole backoff schedule to
         // be told the same thing five times, and the batch could not reach a
         // terminal state until it had.
-        throw new UnrecoverableError(message);
-      }
-
-      // Rethrown so BullMQ schedules the next attempt, or moves the job to the
-      // failed set if this was the last one. The failed set is the dead-letter
-      // queue, and it keeps the payload, the attempt count and this message.
-      throw error;
+        error: retriable ? error : new UnrecoverableError(message),
+      };
     }
   }
 }

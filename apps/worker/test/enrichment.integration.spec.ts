@@ -64,6 +64,19 @@ class ScriptedProvider extends EnrichmentProvider {
   }
 }
 
+/**
+ * A provider that always succeeds, numbering its answers.
+ *
+ * The call number lands in the stored data, so a test can tell a second
+ * provider call apart from a second write of the same answer.
+ */
+function succeedingProvider(): ScriptedProvider {
+  return new ScriptedProvider((_record, call) => ({
+    call,
+    companyName: 'Example',
+  }));
+}
+
 describeWithDocker('enriching a record', () => {
   let postgres: StartedPostgres;
   let redis: StartedRedis;
@@ -90,6 +103,20 @@ describeWithDocker('enriching a record', () => {
     await truncate(prisma);
     await queue.obliterate({ force: true });
   });
+
+  /** Wait for the worker to settle a batch as complete. */
+  const untilCompleted = async (
+    batchId: string,
+    what: string,
+  ): Promise<void> => {
+    await until(what, async () => {
+      const batch = await prisma.batch.findUniqueOrThrow({
+        where: { id: batchId },
+      });
+
+      return batch.state === 'completed';
+    });
+  };
 
   const jobFor = (
     batchId: string,
@@ -165,13 +192,7 @@ describeWithDocker('enriching a record', () => {
           await enqueueRecord(queue, batchId, recordId, position);
         }
 
-        await until('the batch to complete', async () => {
-          const batch = await prisma.batch.findUniqueOrThrow({
-            where: { id: batchId },
-          });
-
-          return batch.state === 'completed';
-        });
+        await untilCompleted(batchId, 'the batch to complete');
 
         expect(
           await prisma.batchRecord.count({
@@ -236,10 +257,7 @@ describeWithDocker('enriching a record', () => {
   describe('running the same work twice', () => {
     it('leaves one result row when two executions race', async () => {
       const { batchId, recordIds } = await seedBatch(prisma, 'enrich-race', 1);
-      const provider = new ScriptedProvider((_record, call) => ({
-        call,
-        companyName: 'Example',
-      }));
+      const provider = succeedingProvider();
       let worker: StartedWorker | undefined;
 
       try {
@@ -281,10 +299,7 @@ describeWithDocker('enriching a record', () => {
 
     it('changes nothing when a job runs for an already-enriched record', async () => {
       const { batchId, recordIds } = await seedBatch(prisma, 'enrich-again', 1);
-      const provider = new ScriptedProvider((_record, call) => ({
-        call,
-        companyName: 'Example',
-      }));
+      const provider = succeedingProvider();
       let worker: StartedWorker | undefined;
 
       try {
@@ -426,5 +441,152 @@ describeWithDocker('enriching a record', () => {
         await worker?.stop();
       }
     }, 90_000);
+  });
+
+  describe('a settlement that does not happen when it should', () => {
+    it('finishes a batch stranded by a worker that died before settling', async () => {
+      const { batchId, recordIds } = await seedBatch(
+        prisma,
+        'enrich-stranded',
+        2,
+      );
+
+      // Exactly what a crash between `markEnriched` and `settleIfComplete`
+      // leaves behind: every record terminal, the batch still `processing`.
+      // Nothing in this system settles a batch except a record finishing, both
+      // records here have already finished, and there is no sweeper - so the
+      // only thing that can repair this batch is a job arriving for a record
+      // that is already enriched.
+      await prisma.batchRecord.updateMany({
+        where: { batchId },
+        data: { status: 'enriched' },
+      });
+      await prisma.batch.update({
+        where: { id: batchId },
+        data: { state: 'processing' },
+      });
+
+      const provider = succeedingProvider();
+      let worker: StartedWorker | undefined;
+
+      try {
+        worker = await startWorker({ postgres, redis }, { provider });
+        await enqueueRecord(queue, batchId, recordIds[1] ?? '', 1, {
+          attempts: 1,
+        });
+
+        await untilCompleted(batchId, 'the stranded batch to be settled');
+
+        // Repaired without redoing anything. The record was already enriched,
+        // so the provider must not have been called and no result row may have
+        // been written - the batch's state was the only thing missing.
+        expect(provider.calls).toHaveLength(0);
+        expect(
+          await prisma.enrichmentResult.count({
+            where: { batchRecordId: { in: recordIds } },
+          }),
+        ).toBe(0);
+      } finally {
+        await worker?.stop();
+      }
+    }, 120_000);
+
+    it('leaves an enriched record enriched when settling its batch fails', async () => {
+      const { batchId, recordIds } = await seedBatch(
+        prisma,
+        'enrich-settle-fails',
+        1,
+      );
+      const provider = succeedingProvider();
+      let worker: StartedWorker | undefined;
+
+      try {
+        const started = await startWorker({ postgres, redis }, { provider });
+        worker = started;
+
+        // A database blip during settlement, after the record itself is safely
+        // enriched. Staged on the instance the processor holds rather than on
+        // the container, because a fault narrow enough to hit the two counting
+        // queries and nothing else is not something a real database can be
+        // asked for on cue.
+        jest
+          .spyOn(started.batch, 'settleIfComplete')
+          .mockRejectedValue(new Error('settlement query failed'));
+
+        await enqueueRecord(queue, batchId, recordIds[0] ?? '', 0, {
+          attempts: 1,
+        });
+
+        await until(
+          'the job to fail',
+          async () => (await queue.getFailedCount()) >= 1,
+        );
+
+        const record = await prisma.batchRecord.findUniqueOrThrow({
+          where: { id: recordIds[0] ?? '' },
+        });
+
+        // The record did its work and has the row to show for it, so it stays
+        // `enriched` and carries no error. Something did go wrong, and the
+        // failed job says so - but it went wrong to the batch, and charging it
+        // to the record would overwrite a stored result with `failed`.
+        expect(record.status).toBe('enriched');
+        expect(record.lastError).toBeNull();
+        expect(record.lastErrorRetriable).toBeNull();
+        expect(
+          await prisma.enrichmentResult.count({
+            where: { batchRecordId: recordIds[0] ?? '' },
+          }),
+        ).toBe(1);
+        expect(provider.calls).toHaveLength(1);
+      } finally {
+        jest.restoreAllMocks();
+        await worker?.stop();
+      }
+    }, 120_000);
+
+    it('settles the batch on the next attempt after a settlement failure', async () => {
+      const { batchId, recordIds } = await seedBatch(
+        prisma,
+        'enrich-settle-retry',
+        1,
+      );
+      const provider = succeedingProvider();
+      let worker: StartedWorker | undefined;
+
+      try {
+        const started = await startWorker({ postgres, redis }, { provider });
+        worker = started;
+
+        // Fails once, then calls through. This is why a settlement error is
+        // allowed to reach BullMQ instead of being swallowed: the failed job
+        // comes back, finds the record already enriched, and settles the batch
+        // from there. The two fixes are one mechanism, and this is it.
+        const settle = jest
+          .spyOn(started.batch, 'settleIfComplete')
+          .mockImplementationOnce(() =>
+            Promise.reject(new Error('settlement query failed')),
+          );
+
+        await enqueueRecord(queue, batchId, recordIds[0] ?? '', 0, {
+          attempts: 2,
+          backoffMs: 50,
+        });
+
+        await untilCompleted(
+          batchId,
+          'the batch to be settled by the retry',
+        );
+
+        expect(settle).toHaveBeenCalledTimes(2);
+
+        // The retry went through the already-enriched branch, so it cost
+        // nothing but the two counting queries.
+        expect(provider.calls).toHaveLength(1);
+      } finally {
+        jest.restoreAllMocks();
+        await worker?.stop();
+      }
+    }, 120_000);
   });
 });

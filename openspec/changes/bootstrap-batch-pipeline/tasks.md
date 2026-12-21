@@ -313,6 +313,36 @@ Deviations, each deliberate:
   count, last error and classification landed in group 5, because 5.3's own scenarios required them.
   What 6.2 added is the provider call and the result upsert.
 
+Corrected after the group's commit review, before group 8:
+
+- **A record's status and its batch's state are two writes, and the gap between them was
+  unrecoverable.** The already-enriched branch returned without settling, so a worker that died
+  between `markEnriched` and `settleIfComplete` left a batch with nothing outstanding and a state of
+  `processing` - and nothing could ever fix it, because a batch is settled only when a record
+  finishes, that record had finished, and there is no sweeper. The branch now settles before it
+  returns, which makes a redelivery the repair rather than a no-op.
+- **Settlement shared a `try` with the record's work, so a blip while settling was charged to the
+  record.** The record had its result stored and was marked `enriched`; a transient error from the
+  two counting queries then reached the catch, which wrote `pending` over that status, or `failed` on
+  the last attempt. A record reported a failure it never had, with a stored result sitting next to
+  it. Settlement is now hoisted out of both the success and the failure path and runs once, after the
+  record is accounted for. The two defects compound: hoisting alone would have made the first
+  strictly more reachable, which is why they were fixed together.
+- **A settlement error is handed to BullMQ rather than swallowed.** That is what makes the pair
+  self-healing: the job fails, comes back, finds the record already enriched and settles from there.
+  The price is that the settlement error replaces the enrichment's own on the way out, so a
+  non-retriable failure can be served one more attempt than it deserved. A wasted attempt is cheaper
+  than a batch stuck in `processing` with nothing left to notice.
+
+Verified: 3 new integration tests, each confirmed to fail against the unfixed processor for its own
+reason - the stranded batch timed out waiting for `completed`, the enriched record came back
+`failed`, and the retry called the provider a second time. 18 worker integration tests, 9 db
+integration tests, 123 unit tests, 51 API e2e tests all pass.
+
+Still open: if settlement fails on the very last attempt a job has, the batch stays `processing` with
+no path back. Closing that needs a reconciler over batches whose records are all terminal, which is
+its own change rather than a line in this one.
+
 ## 7. Status surface — implements `batch-status`
 
 - [x] 7.1 Implement `GET /v1/batches/:id` returning state, total and per-status counts. Verify: e2e tests asserting counts sum to the total mid-run, the documented state progression, and `404` for an unknown id.
