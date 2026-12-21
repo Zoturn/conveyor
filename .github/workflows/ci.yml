@@ -30,12 +30,12 @@ jobs:
     # first. An empty environment is what proves the claim.
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Both read their version from the repository rather than from this file:
       # pnpm from `packageManager` in package.json, Node from .nvmrc.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -72,9 +72,9 @@ jobs:
     # a skip when it sees it - a skipped suite must never read as a passing one.
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -100,8 +100,8 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
 
       # All three targets of the one Dockerfile. `migrate` is as much a
       # deployable artefact as the other two - it is the only thing that applies
@@ -110,7 +110,7 @@ jobs:
       # Built and not pushed: this proves the build, and nothing in this
       # repository has anywhere to push to yet.
       - name: Build the api image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: infra/Dockerfile
@@ -120,7 +120,7 @@ jobs:
           cache-to: type=gha,scope=conveyor,mode=max
 
       - name: Build the worker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: infra/Dockerfile
@@ -130,7 +130,7 @@ jobs:
           cache-to: type=gha,scope=conveyor,mode=max
 
       - name: Build the migration image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: infra/Dockerfile
