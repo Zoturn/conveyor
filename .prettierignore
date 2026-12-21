@@ -2,3 +2,9 @@
 # `pnpm install` rewrite it back, producing a diff of thousands of lines that
 # says nothing.
 pnpm-lock.yaml
+
+# Vendored from my-kit, and `kit.json` stores a content hash of each file to
+# detect local edits. Reformatting them invalidates those hashes and the next
+# `kit-setup` restores upstream's formatting, which would fail the format check
+# in CI for a change nobody made. Their formatting belongs to upstream.
+.claude/

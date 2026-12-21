@@ -31,8 +31,7 @@ const record: UploadedRecord = {
 /** Just enough ConfigService to hand over two values. */
 const configFor = (url: string, timeoutMs: number): ConfigService<Env, true> =>
   ({
-    get: (key: string) =>
-      key === 'ENRICHMENT_API_URL' ? url : timeoutMs,
+    get: (key: string) => (key === 'ENRICHMENT_API_URL' ? url : timeoutMs),
   }) as unknown as ConfigService<Env, true>;
 
 const providerFor = (timeoutMs = 2_000): HttpEnrichmentProvider => {
@@ -128,19 +127,16 @@ describe('what the provider makes of each kind of answer', () => {
     expect(failure.message).toContain('429');
   });
 
-  it.each([500, 502, 503])(
-    'treats %i as retriable',
-    async (status) => {
-      behaviour = (_request, response) => {
-        response.writeHead(status).end('sorry');
-      };
+  it.each([500, 502, 503])('treats %i as retriable', async (status) => {
+    behaviour = (_request, response) => {
+      response.writeHead(status).end('sorry');
+    };
 
-      const failure = await failureFrom(providerFor().enrich(record));
+    const failure = await failureFrom(providerFor().enrich(record));
 
-      expect(failure.retriable).toBe(true);
-      expect(failure.message).toContain(String(status));
-    },
-  );
+    expect(failure.retriable).toBe(true);
+    expect(failure.message).toContain(String(status));
+  });
 
   it.each([400, 401, 403, 404, 422])(
     'treats %i as not retriable',

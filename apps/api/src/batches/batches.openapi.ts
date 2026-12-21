@@ -83,7 +83,9 @@ export const ApiBatchUpload = (): MethodDecorator =>
     }),
     ApiResponse({
       status: 400,
-      ...error('The `Idempotency-Key` header is missing, or the request was not one multipart file.'),
+      ...error(
+        'The `Idempotency-Key` header is missing, or the request was not one multipart file.',
+      ),
     }),
     ApiResponse({
       status: 409,

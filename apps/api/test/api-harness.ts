@@ -103,9 +103,12 @@ export async function startApi(
 
   jest.resetModules();
   /* eslint-disable @typescript-eslint/no-require-imports */
-  const { AppModule } = require('../src/app.module') as typeof import('../src/app.module');
-  const { configureApp } = require('../src/configure-app') as typeof import('../src/configure-app');
-  const { Test } = require('@nestjs/testing') as typeof import('@nestjs/testing');
+  const { AppModule } =
+    require('../src/app.module') as typeof import('../src/app.module');
+  const { configureApp } =
+    require('../src/configure-app') as typeof import('../src/configure-app');
+  const { Test } =
+    require('@nestjs/testing') as typeof import('@nestjs/testing');
   const { BatchFanOut } =
     require('../src/batches/batch-fanout.service') as typeof import('../src/batches/batch-fanout.service');
   const { ShutdownState: ShutdownToken } =

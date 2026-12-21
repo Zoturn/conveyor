@@ -207,7 +207,11 @@ describeWithDocker('enriching a record', () => {
 
   describe('a record the provider will not accept', () => {
     it('fails permanently and carries its diagnosis', async () => {
-      const { batchId, recordIds } = await seedBatch(prisma, 'enrich-reject', 1);
+      const { batchId, recordIds } = await seedBatch(
+        prisma,
+        'enrich-reject',
+        1,
+      );
       const provider = new ScriptedProvider(() => {
         throw new EnrichmentFailure(
           'Provider rejected this record with 422',
@@ -322,11 +326,10 @@ describeWithDocker('enriching a record', () => {
         // retry would produce. A different job id, because the point is that
         // the *record* is already done - deduplicating on the job id is a
         // separate layer and the queue has already forgotten this one.
-        await queue.add(
-          'enrich',
-          jobFor(batchId, recordIds[0] ?? ''),
-          { jobId: `${enrichmentJobId(batchId, 0)}_replay`, attempts: 1 },
-        );
+        await queue.add('enrich', jobFor(batchId, recordIds[0] ?? ''), {
+          jobId: `${enrichmentJobId(batchId, 0)}_replay`,
+          attempts: 1,
+        });
 
         await until(
           'the replayed job to be processed',
@@ -417,7 +420,11 @@ describeWithDocker('enriching a record', () => {
     }, 180_000);
 
     it('does not settle a batch that still has records outstanding', async () => {
-      const { batchId, recordIds } = await seedBatch(prisma, 'enrich-partial', 3);
+      const { batchId, recordIds } = await seedBatch(
+        prisma,
+        'enrich-partial',
+        3,
+      );
       await prisma.batchRecord.update({
         where: { id: recordIds[0] ?? '' },
         data: { status: 'enriched' },
@@ -573,10 +580,7 @@ describeWithDocker('enriching a record', () => {
           backoffMs: 50,
         });
 
-        await untilCompleted(
-          batchId,
-          'the batch to be settled by the retry',
-        );
+        await untilCompleted(batchId, 'the batch to be settled by the retry');
 
         expect(settle).toHaveBeenCalledTimes(2);
 

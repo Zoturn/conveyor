@@ -1,9 +1,6 @@
 import * as path from 'node:path';
 import type { Queue } from 'bullmq';
-import {
-  ENRICHMENT_JOB_NAME,
-  enrichmentJobId,
-} from '@conveyor/contracts';
+import { ENRICHMENT_JOB_NAME, enrichmentJobId } from '@conveyor/contracts';
 import type { EnrichmentJob } from '@conveyor/contracts';
 import { startPostgres, startRedis, until } from '@conveyor/testing';
 import type { StartedPostgres, StartedRedis } from '@conveyor/testing';
@@ -161,7 +158,6 @@ export async function startWorker(
     },
   };
 }
-
 
 /** A batch and its records, as the intake endpoint would have left them. */
 export async function seedBatch(

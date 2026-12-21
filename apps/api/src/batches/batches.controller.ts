@@ -20,10 +20,7 @@ import type {
   JobListQuery,
   JobPageResponse,
 } from '@conveyor/contracts';
-import {
-  BatchIntakeService,
-  IDEMPOTENCY_HEADER,
-} from './batch-intake.service';
+import { BatchIntakeService, IDEMPOTENCY_HEADER } from './batch-intake.service';
 import {
   batchNotFound,
   idempotencyKeyRequired,
@@ -180,5 +177,4 @@ export class BatchesController {
 
     return await this.queries.jobs(id, query);
   }
-
 }

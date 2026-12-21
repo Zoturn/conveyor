@@ -72,4 +72,3 @@ export function isEnrichmentFailure(
 export abstract class RecordWork {
   abstract run(job: EnrichmentJob): Promise<void>;
 }
-

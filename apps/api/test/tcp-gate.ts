@@ -86,7 +86,11 @@ export async function tcpGate(target: string): Promise<TcpGate> {
       }
       live.clear();
 
-      await new Promise<void>((resolve) => server.close(() => { resolve(); }));
+      await new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      );
     },
 
     open: async (): Promise<void> => {
@@ -106,7 +110,9 @@ export async function tcpGate(target: string): Promise<TcpGate> {
 
           return;
         }
-        server.close(() => { resolve(); });
+        server.close(() => {
+          resolve();
+        });
       });
     },
   };

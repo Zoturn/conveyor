@@ -21,7 +21,10 @@ const BEHAVIOURS = {
   'reject-': () =>
     new EnrichmentFailure('Fake provider rejected this payload (400)', false),
   'ratelimit-': () =>
-    new EnrichmentFailure('Fake provider rate limited this request (429)', true),
+    new EnrichmentFailure(
+      'Fake provider rate limited this request (429)',
+      true,
+    ),
   'timeout-': () =>
     new EnrichmentFailure('Fake provider did not respond in time', true),
   'unavailable-': () =>

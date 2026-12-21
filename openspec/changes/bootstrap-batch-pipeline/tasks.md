@@ -164,9 +164,9 @@ Four things this group had to change or discover, none of them visible from the 
 - **Failure classification cannot use `instanceof`.** The same source file loaded twice - through a
   reset module registry in a test, or through two copies of a package resolved under different peers
   - produces two class objects, and `instanceof` is false across them. The classification degraded
-  to the "retriable" fallback, which is plausible enough that two tests passed for the wrong reason.
-  It is now a structural guard that checks the name and shape as well as the identity, which is how
-  BullMQ identifies its own `UnrecoverableError`, for the same reason.
+    to the "retriable" fallback, which is plausible enough that two tests passed for the wrong reason.
+    It is now a structural guard that checks the name and shape as well as the identity, which is how
+    BullMQ identifies its own `UnrecoverableError`, for the same reason.
 
 Deviations from the design, each deliberate:
 
@@ -222,7 +222,7 @@ Two more deviations, both forced by sequencing:
   dependency probes with terminus. Rather than reorder the work, this change adds the draining flag
   and an endpoint that reports only that one thing; 7.3 extends it with the Postgres and Redis checks
   instead of inventing it. A draining instance also refuses uploads with `503 shutting_down`, because
-  failing readiness only stops *new* routing and anything already in flight still arrives.
+  failing readiness only stops _new_ routing and anything already in flight still arrives.
 - **The readiness scenario is proven in two halves rather than one.** Timing a request into the
   window between "close started" and "HTTP server closed" is a race, and a test that passes by
   winning a race will eventually lose it. So one test asserts the endpoint reflects the flag, and a
@@ -263,7 +263,7 @@ What this group had to decide or discover:
   what the earlier versions failed to prove.
 - **A 2xx carrying something that is not a JSON object is not retriable.** The provider answered,
   promptly and successfully, with the wrong thing; asking again gets the same wrong thing, five
-  times, for money. A body that *stops arriving* is the opposite - that is a transport failure
+  times, for money. A body that _stops arriving_ is the opposite - that is a transport failure
   wearing a parse error's clothes, and classifying it as content would permanently fail a record over
   a dropped socket. Both cases are tested.
 - **Two timeouts, not one.** `headersTimeout` covers a provider that accepts the connection and then
@@ -400,13 +400,13 @@ Deviations, each deliberate:
   standard validation pipe's `exceptionFactory` so the body stays in this API's error envelope rather
   than Nest's default shape.
 - **5.6's minimal readiness endpoint was extended, not replaced.** The draining flag is now one
-  indicator among three, so a draining instance still reports *why* in the same body: an orchestrator
+  indicator among three, so a draining instance still reports _why_ in the same body: an orchestrator
   reads only the status code, but whoever is reading logs during a bad deploy needs to tell "shutting
   down" from "Postgres is gone". The shutdown suite's assertions were updated to the aggregated shape,
   and its draining coverage was left where it was rather than duplicated here.
 - **Terminus's own `PrismaHealthIndicator` is used for Postgres**, with `withTimeout` rather than its
   deprecated `timeout` option. There is no Redis indicator to reuse: `MicroserviceHealthIndicator`
-  would open a second connection through a transport and prove that *some* Redis is reachable.
+  would open a second connection through a transport and prove that _some_ Redis is reachable.
 
 ## 8. End-to-end verification
 
@@ -478,7 +478,7 @@ Deviations, each deliberate:
   short and test the kill instead of the drain.
 - **Zero records needed a second attempt, and that is the honest result.** The drain finished all
   five in-flight jobs, so nothing was left to recover - which is what a graceful shutdown is supposed
-  to do. The stalled-recovery path, where a worker does *not* get to finish, is covered by the worker
+  to do. The stalled-recovery path, where a worker does _not_ get to finish, is covered by the worker
   integration suite rather than here, because reaching it needs a worker that is killed rather than
   asked to stop.
 - **The README documents the stack as it now behaves, including the fake provider.** Nothing in it

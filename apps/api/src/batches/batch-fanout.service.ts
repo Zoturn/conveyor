@@ -65,9 +65,7 @@ export class BatchFanOut {
         where: { batchId, status: 'pending' },
         orderBy: { id: 'asc' },
         take: FANOUT_CHUNK,
-        ...(after === undefined
-          ? {}
-          : { cursor: { id: after }, skip: 1 }),
+        ...(after === undefined ? {} : { cursor: { id: after }, skip: 1 }),
         select: { id: true, position: true, payload: true },
       });
 

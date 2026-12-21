@@ -47,9 +47,7 @@ describeWithPostgres('the application', () => {
   });
 
   it('describes the intake endpoint in its OpenAPI document', async () => {
-    const response = await request(api.app.getHttpServer()).get(
-      '/docs-json',
-    );
+    const response = await request(api.app.getHttpServer()).get('/docs-json');
 
     expect(response.status).toBe(200);
     expect(Object.keys(response.body.paths as object)).toContain('/v1/batches');

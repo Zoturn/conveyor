@@ -85,7 +85,6 @@ describeWithDocker('retry, classification and the dead-letter queue', () => {
 
   /** A batch and its records, as the intake endpoint would have left them. */
 
-
   it('succeeds on the second attempt and reports two attempts', async () => {
     const { batchId, recordIds } = await seedBatch(prisma, 'retry-ok', 1);
     const work = new ScriptedWork((attempt) => {

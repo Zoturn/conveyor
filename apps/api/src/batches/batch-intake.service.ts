@@ -62,11 +62,14 @@ export class BatchIntakeService {
     idempotencyKey: string,
     file: UploadFile,
   ): Promise<IntakeResult> {
-    const { records, invalidRowCount, invalidRows: reported } =
-      await validateUpload(file, {
-        maxRecords: this.config.get('UPLOAD_MAX_RECORDS', { infer: true }),
-        maxRowErrors: this.config.get('UPLOAD_MAX_ROW_ERRORS', { infer: true }),
-      });
+    const {
+      records,
+      invalidRowCount,
+      invalidRows: reported,
+    } = await validateUpload(file, {
+      maxRecords: this.config.get('UPLOAD_MAX_RECORDS', { infer: true }),
+      maxRowErrors: this.config.get('UPLOAD_MAX_ROW_ERRORS', { infer: true }),
+    });
 
     // The hash covers the bytes that were actually read, so it is only final
     // once the stream has ended - which it has, because validation consumed it.
@@ -111,7 +114,10 @@ export class BatchIntakeService {
       where: { idempotencyKey },
     });
     if (existing) {
-      return { batch: this.sameBytesOrConflict(existing, payloadHash), duplicate: true };
+      return {
+        batch: this.sameBytesOrConflict(existing, payloadHash),
+        duplicate: true,
+      };
     }
 
     try {

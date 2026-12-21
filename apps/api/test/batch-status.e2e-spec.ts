@@ -89,7 +89,9 @@ describeWithDocker('batch status surface', () => {
       // buckets are non-zero - with everything in one status it would hold for
       // a count query that ignored the status column entirely.
       await setStatus(batchId, 'enriched', [0, 1, 2, 3]);
-      await setStatus(batchId, 'failed', [4], { lastError: 'provider said no' });
+      await setStatus(batchId, 'failed', [4], {
+        lastError: 'provider said no',
+      });
       await setStatus(batchId, 'in_flight', [5, 6]);
 
       const response = await request(api.app.getHttpServer()).get(
@@ -200,7 +202,12 @@ describeWithDocker('batch status surface', () => {
       expect(response.status).toBe(200);
 
       const { items } = response.body as {
-        items: { position: number; status: string; attempts: number; lastError: string | null }[];
+        items: {
+          position: number;
+          status: string;
+          attempts: number;
+          lastError: string | null;
+        }[];
       };
 
       expect(items).toHaveLength(2);
@@ -220,7 +227,9 @@ describeWithDocker('batch status surface', () => {
       let pages = 0;
 
       do {
-        const response: request.Response = await request(api.app.getHttpServer())
+        const response: request.Response = await request(
+          api.app.getHttpServer(),
+        )
           .get(`/v1/batches/${batchId}/jobs`)
           .query({ limit: 10, ...(cursor === null ? {} : { after: cursor }) });
 

@@ -17,6 +17,11 @@ import { BatchesController } from './batches.controller';
 @Module({
   imports: [QueueModule, HealthModule],
   controllers: [BatchesController],
-  providers: [AdmissionGate, BatchIntakeService, BatchQueryService, BatchFanOut],
+  providers: [
+    AdmissionGate,
+    BatchIntakeService,
+    BatchQueryService,
+    BatchFanOut,
+  ],
 })
 export class BatchesModule {}

@@ -40,7 +40,9 @@ describe('invalidJobQuery', () => {
   });
 
   it('names the offending field', () => {
-    const body = invalidJobQuery(issuesFor({ status: 'nope' })).getResponse() as {
+    const body = invalidJobQuery(
+      issuesFor({ status: 'nope' }),
+    ).getResponse() as {
       message: string;
     };
 

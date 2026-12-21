@@ -333,11 +333,14 @@ describeWithPostgres('POST /v1/batches', () => {
     let limited: StartedApi;
 
     beforeAll(async () => {
-      limited = await startApi({ postgres, redis }, {
-        UPLOAD_MAX_BYTES: '512',
-        UPLOAD_MAX_RECORDS: '5',
-        UPLOAD_MAX_ROW_ERRORS: '3',
-      });
+      limited = await startApi(
+        { postgres, redis },
+        {
+          UPLOAD_MAX_BYTES: '512',
+          UPLOAD_MAX_RECORDS: '5',
+          UPLOAD_MAX_ROW_ERRORS: '3',
+        },
+      );
     }, 120_000);
 
     afterAll(async () => {
@@ -401,7 +404,10 @@ describeWithPostgres('POST /v1/batches', () => {
     let streaming: StartedApi;
 
     beforeAll(async () => {
-      streaming = await startApi({ postgres, redis }, { UPLOAD_MAX_RECORDS: '5' });
+      streaming = await startApi(
+        { postgres, redis },
+        { UPLOAD_MAX_RECORDS: '5' },
+      );
     }, 120_000);
 
     afterAll(async () => {

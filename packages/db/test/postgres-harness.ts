@@ -2,7 +2,10 @@ import * as path from 'node:path';
 import { startPostgres } from '@conveyor/testing';
 import { Database } from '../src/database';
 
-export { isDockerAvailable, refuseOrWarnAboutMissingDocker } from '@conveyor/testing';
+export {
+  isDockerAvailable,
+  refuseOrWarnAboutMissingDocker,
+} from '@conveyor/testing';
 
 /** This package's root, so the suite does not depend on where jest was started. */
 const packageRoot = path.resolve(__dirname, '..');

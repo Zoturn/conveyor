@@ -89,10 +89,14 @@ describeWithDocker('an API instance that is shutting down', () => {
     const response = await request(api.app.getHttpServer())
       .post('/v1/batches')
       .set('Idempotency-Key', 'draining-upload')
-      .attach('file', Buffer.from(csv(['someone@example.test,A,example.com'])), {
-        filename: 'records.csv',
-        contentType: 'text/csv',
-      });
+      .attach(
+        'file',
+        Buffer.from(csv(['someone@example.test,A,example.com'])),
+        {
+          filename: 'records.csv',
+          contentType: 'text/csv',
+        },
+      );
 
     expect(response.status).toBe(503);
     expect(response.body.code).toBe('shutting_down');

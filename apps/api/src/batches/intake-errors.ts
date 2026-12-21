@@ -137,11 +137,7 @@ export const serviceDraining = (): IntakeException =>
 
 /** No batch with that id, whether it never existed or the id is not even an id. */
 export const batchNotFound = (id: string): IntakeException =>
-  refuse(
-    HttpStatus.NOT_FOUND,
-    'batch_not_found',
-    `No batch with id ${id}.`,
-  );
+  refuse(HttpStatus.NOT_FOUND, 'batch_not_found', `No batch with id ${id}.`);
 
 /**
  * A query this endpoint cannot answer.

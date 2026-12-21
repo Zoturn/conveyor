@@ -91,8 +91,6 @@ describeWithDocker('a worker that is shutting down', () => {
     await queue.obliterate({ force: true });
   });
 
-
-
   it('finishes the job it holds and claims no further ones', async () => {
     const { batchId, recordIds } = await seedBatch(prisma, 'drain-finish', 2);
     const work = new SlowWork(600);
@@ -107,8 +105,7 @@ describeWithDocker('a worker that is shutting down', () => {
     // Shut down while the first job is mid-flight. Waiting for it to *start*
     // rather than sleeping a fixed time is what makes this test about draining
     // and not about timing.
-    await until('the first job to start', () => work.started.length === 1,
-    );
+    await until('the first job to start', () => work.started.length === 1);
     await worker.stop();
 
     // The held job ran to completion, which is the point: a shutdown that
@@ -144,8 +141,7 @@ describeWithDocker('a worker that is shutting down', () => {
     );
 
     await enqueueRecord(queue, batchId, recordIds[0] ?? '', 0);
-    await until('the job to start', () => work.started.length === 1,
-    );
+    await until('the job to start', () => work.started.length === 1);
 
     const startedAt = Date.now();
     await worker.stop();
@@ -170,12 +166,14 @@ describeWithDocker('a worker that is shutting down', () => {
     const stuck = new StuckWork();
     const first = await startWorker(
       { postgres, redis },
-      { work: stuck, env: { WORKER_CONCURRENCY: '1', SHUTDOWN_GRACE_MS: '500' } },
+      {
+        work: stuck,
+        env: { WORKER_CONCURRENCY: '1', SHUTDOWN_GRACE_MS: '500' },
+      },
     );
 
     await enqueueRecord(queue, batchId, recordIds[0] ?? '', 0);
-    await until('the job to start', () => stuck.started.length === 1,
-    );
+    await until('the job to start', () => stuck.started.length === 1);
     await first.stop();
 
     // The handover is not instant and is not meant to be. The abandoned job

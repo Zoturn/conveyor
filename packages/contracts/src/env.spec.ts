@@ -48,7 +48,10 @@ describe('parseEnv', () => {
 
   it('refuses a DATABASE_URL that is a valid URL but the wrong store', () => {
     expect(() =>
-      parseEnv({ ...minimalEnv, DATABASE_URL: 'mysql://localhost:3306/conveyor' }),
+      parseEnv({
+        ...minimalEnv,
+        DATABASE_URL: 'mysql://localhost:3306/conveyor',
+      }),
     ).toThrow(/DATABASE_URL: must be a postgres/);
   });
 
@@ -61,9 +64,9 @@ describe('parseEnv', () => {
   });
 
   it('refuses a non-positive duration', () => {
-    expect(() =>
-      parseEnv({ ...minimalEnv, SHUTDOWN_GRACE_MS: '0' }),
-    ).toThrow(/SHUTDOWN_GRACE_MS/);
+    expect(() => parseEnv({ ...minimalEnv, SHUTDOWN_GRACE_MS: '0' })).toThrow(
+      /SHUTDOWN_GRACE_MS/,
+    );
   });
 
   it('reports every problem at once rather than only the first', () => {
@@ -90,7 +93,9 @@ describe('parseEnv', () => {
   });
 
   it('leaves ENRICHMENT_API_URL unset while the provider is faked', () => {
-    expect(envSchema.parse({ ...minimalEnv }).ENRICHMENT_API_URL).toBeUndefined();
+    expect(
+      envSchema.parse({ ...minimalEnv }).ENRICHMENT_API_URL,
+    ).toBeUndefined();
   });
 
   it('refuses an ENRICHMENT_API_URL that is not http', () => {
