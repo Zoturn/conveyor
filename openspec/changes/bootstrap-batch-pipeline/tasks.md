@@ -489,9 +489,64 @@ Deviations, each deliberate:
 ## 9. Continuous integration
 
 - [ ] 9.1 Add `.github/workflows/ci.yml` running on pull requests and pushes to `main`: one job on `ubuntu-latest`, Node from `.nvmrc`, pnpm with its store cached and `pnpm install --frozen-lockfile`, then `lint`, `typecheck`, `test`, `build` in that order. Verify: a PR that breaks a lint rule fails the check, and a clean branch goes green.
-- [ ] 9.2 Add a second job for the Testcontainers integration suites, gated on the unit job passing. GitHub runners already provide a Docker daemon, so no service containers are needed - the suites bring up their own Postgres. Give the job an explicit timeout so a hung container fails the run instead of burning minutes. Verify: the integration script passes in CI against a throwaway database, and a failure names the missing container rather than timing out silently.
-- [ ] 9.3 On `main` only, build both images from the multi-stage Dockerfile (api and worker start commands) without pushing them, so a broken build surfaces on merge rather than at deploy time. Verify: a deliberate break in the Dockerfile fails the `main` run while PR checks stay green.
-- [ ] 9.4 Add the workflow status badge to `README.md`, directly under the title. Verify: the badge resolves on the public repository page.
+- [x] 9.2 Add a second job for the Testcontainers integration suites, gated on the unit job passing. GitHub runners already provide a Docker daemon, so no service containers are needed - the suites bring up their own Postgres. Give the job an explicit timeout so a hung container fails the run instead of burning minutes. Verify: the integration script passes in CI against a throwaway database, and a failure names the missing container rather than timing out silently.
+- [ ] 9.3 Build the images from the multi-stage Dockerfile without pushing them, so a broken build surfaces before merge rather than at deploy time. Verify: a deliberate break in the Dockerfile fails the run.
+  - Amended before the work started. As written this said `main` only, and its check required PR
+    runs to stay green while the Dockerfile was broken. `.claude/rules/ci.md` says the opposite -
+    anything that blocks a merge runs on pull requests - and group 8 is the argument for the rule:
+    the API image had not built since group 4, because nothing built it on the way in. A check
+    that only runs after merge would have reported that at the same moment this one did. All
+    three targets now build on pull requests and on `main`. A paths filter was considered and
+    dropped: implementing one needs a scripted diff against the PR base, and getting it wrong
+    means the build silently never runs, which is the defect being fixed.
+- [x] 9.4 Add the workflow status badge to `README.md`, directly under the title. Verify: the badge resolves on the public repository page.
+
+Verified: two runs of the workflow on `main`, both green in all three jobs, with every step's output
+read rather than trusted. The gate's steps each reported real work - `format:check` clean,
+`pnpm lint` 5 tasks and `Found 0 warnings and 0 errors` in both apps, `typecheck` 8/8, `test` 123
+across 5 tasks (69 contracts, 30 api, 24 worker), `build` 5/5, `openspec validate --changes --strict`
+1 passed. The integration job: 9 db, 18 worker across 3 suites, then 51 api e2e across 6 suites. The
+images job built the `api`, `worker` and `migrate` targets and pushed nothing. The badge answers
+`HTTP 200 image/svg+xml` and currently reads `passing`.
+
+9.2's second check was run directly rather than inferred: with `CI=1` and `DOCKER_HOST` pointed at a
+dead port, `pnpm -F @conveyor/db test:integration` exits 1 after 12 seconds with
+`Docker is not available, so the constraint integration suite cannot run. Failing because CI is set:
+skipped does not count as passed.` It names what is missing instead of waiting for a container that
+is never coming.
+
+Not verified, and why 9.1 and 9.3 are still unticked: both of their checks are negative cases - a PR
+whose lint fails, and a deliberately broken Dockerfile - and neither can run without opening a pull
+request, which has not been done. The positive half of each is verified above. A check that has only
+ever been green has not been shown to be able to go red, which is the whole lesson of this group.
+
+What this group had to decide or discover:
+
+- `lint` was the only task in `turbo.json` without `dependsOn: ["^build"]`, and the Nest apps lint
+  with `--type-aware`. In a clean checkout the types imported from `@conveyor/contracts` resolve to
+  `any`, so every type-aware rule silently stops checking. It reported `0 warnings, 0 errors` either
+  way, which is why nine task groups went by without noticing. Found only by doing what
+  `.claude/rules/ci.md` asks - cloning the repo and running the gate in a tree with nothing built.
+  Before the fix, `pnpm -F @conveyor/api lint` with no `dist` reported three
+  `no-redundant-type-constituents` warnings against well-defined response types; after it, lint
+  builds its dependencies first and both apps report zero.
+- `pnpm format:check` had never been run, and 65 files had drifted - about 20 of them source files
+  written in earlier groups of this change. Reformatted in its own commit so the CI change stays
+  readable, then enforced. `.claude/` is excluded: those files are vendored from my-kit and
+  `kit.json` hashes each one, so reformatting them would invalidate the hashes and the next
+  `kit-setup` would fail a format check for a change nobody made.
+- The gate deliberately sets no `DATABASE_URL` or `REDIS_URL`, against the letter of
+  `.claude/rules/ci.md`. Group 8's last defect was an OpenAPI fallback for exactly those two
+  variables that was both dead and broken, because a developer's `.env` always answered first.
+  Supplying placeholders in CI would restore that blindness on the one machine that catches it. The
+  clean-checkout run printing `Wrote .../apps/api/openapi.json` with an empty environment is the
+  fallback being proven for the first time.
+- The API e2e suite runs as its own step in the integration job. It is not a `test:integration`
+  script, so `pnpm test:integration` does not reach it, and 8.5's gate had been running it by hand.
+- Every action was several majors behind - checkout and setup-node by three - which the first run
+  annotated as Node 20 deprecation on all three jobs. Bumped to the current majors.
+- `@fission-ai/openspec` is now a dev dependency, so the lockfile pins the validator rather than the
+  workflow hardcoding a tag. The npm package named `openspec` is an unrelated placeholder at 0.0.0.
 
 ## Workflow follow-up
 
