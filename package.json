@@ -15,7 +15,8 @@
     "typecheck": "turbo run typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:integration": "turbo run test:integration"
+    "test:integration": "turbo run test:integration",
+    "verify:pipeline": "node scripts/verify-pipeline.mjs"
   },
   "devDependencies": {
     "prettier": "^3.10.1",

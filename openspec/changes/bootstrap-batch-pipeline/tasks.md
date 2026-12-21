@@ -410,11 +410,81 @@ Deviations, each deliberate:
 
 ## 8. End-to-end verification
 
-- [ ] 8.1 Run a 1000-row CSV through the composed stack and assert the batch reaches `completed` with counts matching the file. Verify: documented command sequence reproduces it from a clean `docker compose up`.
-- [ ] 8.2 Re-upload that same file with the same key and assert the original batch id comes back with no new jobs. Verify: queue job count unchanged.
-- [ ] 8.3 Kill the worker with `SIGTERM` mid-batch, restart it, and assert the batch still completes with no lost and no duplicated results. Verify: result row count equals record count exactly.
-- [ ] 8.4 Write the repository `README.md`: the flow from upload to stored result, the decisions and their reasons, how to run it, and a "deliberately not done" section. Verify: a reader can start the stack and submit a batch using only the README.
-- [ ] 8.5 Run the full gate — `openspec validate --strict`, `pnpm lint`, `pnpm typecheck`, `pnpm test` and the integration suites. Verify: all green, with failures reported rather than skipped.
+- [x] 8.1 Run a 1000-row CSV through the composed stack and assert the batch reaches `completed` with counts matching the file. Verify: documented command sequence reproduces it from a clean `docker compose up`.
+- [x] 8.2 Re-upload that same file with the same key and assert the original batch id comes back with no new jobs. Verify: queue job count unchanged.
+- [x] 8.3 Kill the worker with `SIGTERM` mid-batch, restart it, and assert the batch still completes with no lost and no duplicated results. Verify: result row count equals record count exactly.
+- [x] 8.4 Write the repository `README.md`: the flow from upload to stored result, the decisions and their reasons, how to run it, and a "deliberately not done" section. Verify: a reader can start the stack and submit a batch using only the README.
+- [x] 8.5 Run the full gate — `openspec validate --strict`, `pnpm lint`, `pnpm typecheck`, `pnpm test` and the integration suites. Verify: all green, with failures reported rather than skipped.
+
+Verified: `pnpm verify:pipeline` against the composed stack - 16 assertions across the three phases,
+all passing, and the script is committed so the run reproduces. 1 000 rows reach `completed` with
+counts `{pending: 0, inFlight: 0, enriched: 1000, failed: 0}` and 1 000 result rows; the same bytes
+under the same key return the original id with a `200` and leave the queue's job count at 1 000; a
+worker signalled with `SIGTERM` at `{pending: 974, inFlight: 5, enriched: 21}` drained to
+`{inFlight: 0, enriched: 76}`, exited, and after a restart finished the batch with exactly 1 000
+result rows over 1 000 distinct records. The README's own commands were then run verbatim: `202` on
+the first upload, `completed` with the documented body, `200` on replay, `409` on different bytes
+under that key. Full gate: `openspec validate --strict`, `pnpm build` (5/5), `pnpm typecheck` (8/8),
+`pnpm lint` (3/3), 123 unit tests, 9 db integration, 18 worker integration, 51 API e2e.
+
+What this group had to decide or discover - three of these were defects the earlier groups' own
+verification could not have caught, because none of them ran the images:
+
+- **The composed stack had no migration step at all.** Nothing ran `migrate deploy`: not the images,
+  not compose, not a documented command. A clean `docker compose up` brought up two processes that
+  crashed against an empty database. Fixed with a third image from the `build` stage - the Prisma CLI
+  and the migrations directory have no business in a long-running server image - and a one-shot
+  compose service the applications wait on with `service_completed_successfully`. The design document
+  already said deployment order was "a one-shot job, not an app start step, so two replicas cannot
+  race"; the compose file simply never implemented it.
+- **The API image had never built, since task 4.5 added `node dist/openapi.js` to its build script.**
+  The generator sets placeholder values for `DATABASE_URL` and `REDIS_URL` so documentation can be
+  produced without infrastructure - but it set them inside `generate()`, which runs after the
+  `AppModule` import has been hoisted to the top, and `ConfigModule.forRoot` validates while the
+  module is being defined. The placeholders were always too late. It passed on a developer's machine
+  only because `envFilePath` includes `../../.env` and that file exists there, so the values never
+  came from the placeholders at all. They now live in `openapi-env.ts`, imported for its side effect
+  before `AppModule`, which is the one ordering that works.
+- **The failure had no output whatsoever.** `NestFactory.create` with `logger: false` hands an
+  initialisation error to its `ExceptionsZone`, which logs through the disabled logger and calls
+  `process.exit(1)`; `void generate()` on top of that meant even an unhandled rejection printed
+  nothing. The build failed with a bare exit code. Diagnosing it needed a hook that intercepted
+  `process.exit` to get a stack. The rejection is now handled and printed, which is the difference
+  between a build that says why and one that does not.
+- **A fresh clone could not start the worker.** The image sets `NODE_ENV=production`, in production a
+  missing `ENRICHMENT_API_URL` is a deliberate boot failure, and `../.env` is declared optional
+  precisely so the stack starts before anyone has copied it. Compose now pins `NODE_ENV=development`
+  for both applications with the reason written down: this is the local stack, running the
+  deterministic fake is the intention, and saying so keeps it from depending on whichever `.env`
+  happens to be on the machine.
+- **The verification script blocked its own event loop.** `spawnSync` for each `docker compose exec`
+  held the loop for seconds while the API's keep-alive socket passed its five-second idle timeout;
+  nothing was running to notice the close, and the next upload went out on a dead socket and failed
+  with nothing but "fetch failed". It cost phase 3 twice before the cause was clear. The external
+  commands are asynchronous now, and the five queue reads run together.
+
+Deviations, each deliberate:
+
+- **The verification is a committed script, not a documented command sequence.** 8.1 asks for a
+  sequence a reader can reproduce; a script is that sequence, plus the assertions, plus the
+  guarantee that it still runs. It talks to the service over HTTP the way a client would, and reaches
+  for `docker compose exec` only for the two facts the service does not report about itself: row
+  counts and queue depth.
+- **Phase 3 proves it interrupted real work before it signals.** It waits until the batch is partly
+  enriched and partly outstanding, and asserts that state, because a phase that killed an idle worker
+  after the batch had finished would pass while proving nothing.
+- **`kill -s SIGTERM`, not `compose stop`.** Both send the same signal, but `stop` allows ten seconds
+  before `SIGKILL` and this stack's `SHUTDOWN_GRACE_MS` is 30 000 - so `stop` would cut the drain
+  short and test the kill instead of the drain.
+- **Zero records needed a second attempt, and that is the honest result.** The drain finished all
+  five in-flight jobs, so nothing was left to recover - which is what a graceful shutdown is supposed
+  to do. The stalled-recovery path, where a worker does *not* get to finish, is covered by the worker
+  integration suite rather than here, because reaching it needs a worker that is killed rather than
+  asked to stop.
+- **The README documents the stack as it now behaves, including the fake provider.** Nothing in it
+  claims a provider integration that is not configured, and the "deliberately not done" section names
+  the reconciler gap found in group 6 as an open limitation rather than leaving a reader to discover
+  it.
 
 ## 9. Continuous integration
 

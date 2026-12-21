@@ -3,6 +3,8 @@
 #
 # Day-to-day you only need the data services:
 #   docker compose -f infra/docker-compose.yml up -d postgres redis
+# then apply the schema from the host:
+#   pnpm -F @conveyor/db db:deploy
 # The app services are here so the built images can be exercised the way they will
 # run in Kubernetes - as two processes against shared Postgres and Redis.
 #
@@ -47,6 +49,28 @@ services:
       timeout: 3s
       retries: 10
 
+  # Applies the committed migrations and exits. Both applications wait for it to
+  # succeed, so a clean `docker compose up` reaches a working stack rather than
+  # two processes crashing against an empty database.
+  #
+  # `restart: no` matters: a one-shot service that restarts would re-run on every
+  # daemon restart, and `service_completed_successfully` below is what the
+  # applications are actually waiting on.
+  migrate:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: migrate
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://conveyor:conveyor@postgres:5432/conveyor
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
   api:
     build:
       # The build needs the whole workspace: the lockfile, both shared packages and
@@ -64,6 +88,13 @@ services:
       # the localhost URLs a developer uses from the host.
       DATABASE_URL: postgresql://conveyor:conveyor@postgres:5432/conveyor
       REDIS_URL: redis://redis:6379
+      # Set here and not left to ../.env, which is optional. The image defaults to
+      # production, and in production the worker refuses to start without
+      # ENRICHMENT_API_URL rather than enrich real records with the deterministic
+      # fake. This is the local stack, so running the fake is the intention - and
+      # saying so here is what keeps it an intention rather than an accident of
+      # whichever .env happens to be on the machine.
+      NODE_ENV: development
     ports:
       - '3000:3000'
     depends_on:
@@ -71,6 +102,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   worker:
     build:
@@ -85,11 +118,15 @@ services:
     environment:
       DATABASE_URL: postgresql://conveyor:conveyor@postgres:5432/conveyor
       REDIS_URL: redis://redis:6379
+      # See the api service: the fake provider is a deliberate local choice.
+      NODE_ENV: development
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres-data:

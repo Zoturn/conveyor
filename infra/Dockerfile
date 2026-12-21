@@ -1,12 +1,13 @@
 # syntax=docker/dockerfile:1
 
-# One build, two images. The API and the worker share every line of this file and
+# One build, three images. The API and the worker share every line of this file and
 # differ only in the final stage's start command, because they are the same
 # codebase deployed as two processes - which is also why they must not share a
 # port or a scaling policy.
 #
 #   docker build -f infra/Dockerfile --target api    -t conveyor-api .
-#   docker build -f infra/Dockerfile --target worker -t conveyor-worker .
+#   docker build -f infra/Dockerfile --target worker  -t conveyor-worker .
+#   docker build -f infra/Dockerfile --target migrate -t conveyor-migrate .
 #
 # The build context is the repository root: the lockfile and both shared packages
 # are needed, not just one app's folder.
@@ -76,6 +77,22 @@ COPY --from=build /app/apps/worker/dist apps/worker/dist
 # The node image ships a non-root `node` user. Nothing here writes to disk, so
 # read-only ownership is all that is needed.
 USER node
+
+# --- migrations ---------------------------------------------------------------
+# A third image, and from the build stage rather than the runtime one, because
+# `migrate deploy` needs the Prisma CLI and the migrations directory and neither
+# belongs in a long-running server image. It runs once and exits, which is the
+# shape a Kubernetes Job wants and the reason the applications do not migrate on
+# boot: two replicas starting together would race for the advisory lock, and a
+# web process has no business being the authority on the schema.
+#
+# The working directory is the db package because `prisma7.config.ts` resolves
+# its schema path and its `../../.env` relative to the working directory. There
+# is no .env in the image; dotenv leaves an already-set variable alone, so
+# DATABASE_URL arrives from the environment.
+FROM build AS migrate
+WORKDIR /app/packages/db
+CMD ["pnpm", "exec", "prisma", "migrate", "deploy"]
 
 # --- the two images -----------------------------------------------------------
 # Exec form, no shell: the process is PID 1 and receives SIGTERM directly, which

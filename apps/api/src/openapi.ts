@@ -1,3 +1,5 @@
+// First, and for its side effect: it must run before AppModule is defined.
+import './openapi-env';
 import { writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
@@ -14,16 +16,11 @@ import { buildOpenApiDocument } from './openapi-document';
  *   providers, so `PrismaService.onModuleInit` never runs and nothing dials
  *   Postgres. The document comes from decorator metadata, which is static.
  * - The environment schema still runs, because `ConfigModule.forRoot` validates
- *   while the module is being defined. Generating documentation must not
- *   require real infrastructure, so the two variables that have no default are
- *   given obviously-fake values when they are absent. They are never connected
- *   to.
+ *   while the module is being defined - so the two variables that have no
+ *   default are given obviously-fake values by `./openapi-env`, which has to be
+ *   imported before `AppModule` for exactly that reason.
  */
 async function generate(): Promise<void> {
-  process.env['DATABASE_URL'] ??=
-    'postgresql://openapi:openapi@openapi.invalid:5432/openapi';
-  process.env['REDIS_URL'] ??= 'redis://openapi.invalid:6379';
-
   const app = await NestFactory.create(AppModule, {
     preview: true,
     logger: false,
@@ -36,4 +33,10 @@ async function generate(): Promise<void> {
   console.log(`Wrote ${target}`);
 }
 
-void generate();
+// Not `void generate()`: `logger: false` means a failure inside Nest prints
+// nothing, and an unhandled rejection on top of that is a build that fails with
+// no output at all. Handled here so the reason reaches the build log.
+generate().catch((error: unknown) => {
+  console.error('Failed to generate openapi.json:', error);
+  process.exitCode = 1;
+});
