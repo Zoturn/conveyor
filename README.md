@@ -1,5 +1,7 @@
 # Conveyor
 
+[![CI](https://github.com/Zoturn/conveyor/actions/workflows/ci.yml/badge.svg)](https://github.com/Zoturn/conveyor/actions/workflows/ci.yml)
+
 A batch import and result-delivery service. A client uploads a CSV or JSON file; it is split into one
 job per record, each record is enriched through an external provider and stored in Postgres, and the
 results are delivered to subscriber webhooks with retries. A dashboard shows queue state, batch

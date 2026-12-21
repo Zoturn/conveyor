@@ -1,0 +1,140 @@
+name: CI
+
+# Everything that can block a merge runs on pull requests, not only on main.
+# That deliberately includes the container images. The API image once went
+# months without building, because nothing built it on the way in and the test
+# suites all run from the source tree - a check that only runs after merge finds
+# that out too late.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A second push to the same branch makes the first run's answer worthless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # No DATABASE_URL or REDIS_URL here, on purpose. Nothing in this job needs a
+    # database: the unit tests are Docker-free and the OpenAPI document is built
+    # from decorator metadata under `preview: true`. Supplying placeholder values
+    # anyway would hide exactly the bug this catches - the document generator has
+    # a fallback for those two variables that only runs when they are absent, and
+    # it stayed broken for a long time because a developer's .env always answered
+    # first. An empty environment is what proves the claim.
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Both read their version from the repository rather than from this file:
+      # pnpm from `packageManager` in package.json, Node from .nvmrc.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The same order as the local definition of done. Formatting first because
+      # it is the cheapest, and failing on it after a ten-minute test run would
+      # waste everyone's time.
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+      # Specs are part of the gate: a change whose requirements no longer parse
+      # is as broken as one whose code does not compile.
+      - run: pnpm exec openspec validate --changes --strict
+
+  integration:
+    name: Integration suites
+    needs: gate
+    runs-on: ubuntu-latest
+
+    # Explicit, because the failure mode these suites have is a container that
+    # never becomes healthy. Without a timeout that hangs until the job limit
+    # and reports nothing useful an hour later.
+    timeout-minutes: 30
+
+    # GitHub's runners already provide a Docker daemon, so there are no service
+    # containers here: every suite starts its own Postgres and Redis through
+    # Testcontainers and throws them away afterwards. `CI` is already set by
+    # Actions, and the harness turns a missing daemon into a failure rather than
+    # a skip when it sees it - a skipped suite must never read as a passing one.
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The generated Prisma client is a build output, and the integration
+      # suites import it.
+      - run: pnpm build
+
+      - name: Testcontainers suites
+        run: pnpm test:integration
+
+      # Run separately because it is not a `test:integration` script: it drives
+      # the API over HTTP with its pipes, filters and shutdown hooks in the path.
+      - name: API end-to-end suite
+        run: pnpm --filter @conveyor/api test:e2e
+
+  images:
+    name: Container images
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      # All three targets of the one Dockerfile. `migrate` is as much a
+      # deployable artefact as the other two - it is the only thing that applies
+      # the schema - so a break in it has to fail here rather than at deploy.
+      #
+      # Built and not pushed: this proves the build, and nothing in this
+      # repository has anywhere to push to yet.
+      - name: Build the api image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/Dockerfile
+          target: api
+          push: false
+          cache-from: type=gha,scope=conveyor
+          cache-to: type=gha,scope=conveyor,mode=max
+
+      - name: Build the worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/Dockerfile
+          target: worker
+          push: false
+          cache-from: type=gha,scope=conveyor
+          cache-to: type=gha,scope=conveyor,mode=max
+
+      - name: Build the migration image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/Dockerfile
+          target: migrate
+          push: false
+          cache-from: type=gha,scope=conveyor
+          cache-to: type=gha,scope=conveyor,mode=max
