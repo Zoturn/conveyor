@@ -41,7 +41,7 @@ RUN pnpm install --frozen-lockfile --filter "@conveyor/api..." --filter "@convey
 
 # --- build --------------------------------------------------------------------
 FROM deps AS build
-COPY tsconfig.base.json turbo.json ./
+COPY tsconfig.base.json turbo.json tsconfig.deliberately-missing.json ./
 COPY packages/contracts packages/contracts
 COPY packages/db packages/db
 COPY apps/api apps/api
