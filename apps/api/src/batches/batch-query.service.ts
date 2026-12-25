@@ -57,6 +57,8 @@ export class BatchQueryService {
 
     const batch = await this.prisma.batch.findUnique({ where: { id } });
 
+    this.prisma.batchRecord.count({ where: { batchId: id } });
+
     if (batch === null) {
       return undefined;
     }
