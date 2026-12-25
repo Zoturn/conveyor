@@ -488,9 +488,9 @@ Deviations, each deliberate:
 
 ## 9. Continuous integration
 
-- [ ] 9.1 Add `.github/workflows/ci.yml` running on pull requests and pushes to `main`: one job on `ubuntu-latest`, Node from `.nvmrc`, pnpm with its store cached and `pnpm install --frozen-lockfile`, then `lint`, `typecheck`, `test`, `build` in that order. Verify: a PR that breaks a lint rule fails the check, and a clean branch goes green.
+- [x] 9.1 Add `.github/workflows/ci.yml` running on pull requests and pushes to `main`: one job on `ubuntu-latest`, Node from `.nvmrc`, pnpm with its store cached and `pnpm install --frozen-lockfile`, then `lint`, `typecheck`, `test`, `build` in that order. Verify: a PR that breaks a lint rule fails the check, and a clean branch goes green.
 - [x] 9.2 Add a second job for the Testcontainers integration suites, gated on the unit job passing. GitHub runners already provide a Docker daemon, so no service containers are needed - the suites bring up their own Postgres. Give the job an explicit timeout so a hung container fails the run instead of burning minutes. Verify: the integration script passes in CI against a throwaway database, and a failure names the missing container rather than timing out silently.
-- [ ] 9.3 Build the images from the multi-stage Dockerfile without pushing them, so a broken build surfaces before merge rather than at deploy time. Verify: a deliberate break in the Dockerfile fails the run.
+- [x] 9.3 Build the images from the multi-stage Dockerfile without pushing them, so a broken build surfaces before merge rather than at deploy time. Verify: a deliberate break in the Dockerfile fails the run.
   - Amended before the work started. As written this said `main` only, and its check required PR
     runs to stay green while the Dockerfile was broken. `.claude/rules/ci.md` says the opposite -
     anything that blocks a merge runs on pull requests - and group 8 is the argument for the rule:
@@ -515,10 +515,27 @@ dead port, `pnpm -F @conveyor/db test:integration` exits 1 after 12 seconds with
 skipped does not count as passed.` It names what is missing instead of waiting for a container that
 is never coming.
 
-Not verified, and why 9.1 and 9.3 are still unticked: both of their checks are negative cases - a PR
-whose lint fails, and a deliberately broken Dockerfile - and neither can run without opening a pull
-request, which has not been done. The positive half of each is verified above. A check that has only
-ever been green has not been shown to be able to go red, which is the whole lesson of this group.
+The negative cases - the half of 9.1 and 9.3 that only passes by failing - were run on a throwaway
+pull request, closed without merging and its branch deleted. Two commits, pushed one at a time
+because `concurrency: cancel-in-progress` means a second push cancels the run you are waiting on,
+and because `images` is gated on `gate`: a lint failure would skip the image build rather than test
+it.
+
+A `COPY` of a file that does not exist gave `Gate: success`, `Integration suites: success`,
+`Container images: failure`, the last with
+`failed to compute cache key: ... "/tsconfig.deliberately-missing.json": not found`. An unawaited
+Prisma call then gave `Gate: failure` at the `pnpm lint` step - `Found 0 warnings and 1 error`,
+`Tasks: 4 successful, 5 total`, and
+`src/batches/batch-query.service.ts:60:5: Promises must be awaited` - with `Integration suites` and
+`Container images` both reported as `skipped`, so the gating is real and not decorative. `main`
+never held either break, and the pull request records `mergedAt=null`.
+
+The second of those does double duty: `typescript/no-floating-promises` is type-aware, so its firing
+in CI is also the proof that the `turbo.json` fix works there and not only locally. Before that fix
+the rule had nothing to work with and would have passed this file.
+
+Pushing the branch on its own triggered no run at all; only opening the pull request did, which is
+the trigger scoping behaving as written.
 
 What this group had to decide or discover:
 
